@@ -248,3 +248,14 @@ would also need shared file storage, since uploads are on this server's disk
 With Docker running, use another env file with `SITE_ADDRESS=localhost`,
 `SITE_URL=https://localhost:8443`, `HTTP_PORT=8080` and `HTTPS_PORT=8443`, then
 open <https://localhost:8443> (Caddy uses a local, self-signed certificate).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+PasteRoom is licensed under the [Apache License 2.0](LICENSE). You may use,
+change and share the code, including commercially, as long as you keep the
+license and the [NOTICE](NOTICE) file, which credits PasteRoom, with any copy
+or work based on it. The PasteRoom name and logo are not covered by the license.
