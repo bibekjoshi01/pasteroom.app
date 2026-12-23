@@ -2,6 +2,8 @@
 
 from typing import Annotated
 
+from dataclasses import dataclass
+
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,13 +23,16 @@ _settings = get_settings()
 create_room_limiter = RateLimiter(_settings.rate_limit_create_room_per_hour, 3600)
 join_limiter = RateLimiter(_settings.rate_limit_join_per_5_minutes, 300)
 items_limiter = RateLimiter(_settings.rate_limit_items_per_minute, 60)
+lookup_limiter = RateLimiter(_settings.rate_limit_lookup_per_minute, 60)
+ALL_LIMITERS = (create_room_limiter, join_limiter, items_limiter, lookup_limiter)
 
 ROOM_GONE = "This room doesn't exist or has expired."
 
 
 def limit(limiter: RateLimiter):
     async def dependency(request: Request) -> None:
-        limiter.check(client_ip(request))
+        if _settings.rate_limit_enabled:
+            limiter.check(client_ip(request))
 
     return Depends(dependency)
 
@@ -39,20 +44,30 @@ async def room_by_code(code: str, db: DbSession) -> Room:
     return room
 
 
-async def authorized_room(
+@dataclass(frozen=True)
+class Member:
+    """The room in the URL and who is asking, as proven by their token."""
+
+    room: Room
+    id: str
+    is_owner: bool
+
+
+async def room_member(
     room: Annotated[Room, Depends(room_by_code)],
     authorization: Annotated[str | None, Header()] = None,
-) -> Room:
-    """The room in the URL, provided the request carries a valid token for it."""
+) -> Member:
+    """Requires a valid token for the room in the URL."""
     token = (authorization or "").removeprefix("Bearer ").strip()
-    if not token or read_room_token(token) != room.id:
+    granted = read_room_token(token) if token else None
+    if granted is None or granted.room_id != room.id:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
             "Join this room first.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return room
+    return Member(room=room, id=granted.member_id, is_owner=granted.is_owner)
 
 
 RoomFromCode = Annotated[Room, Depends(room_by_code)]
-AuthorizedRoom = Annotated[Room, Depends(authorized_room)]
+RoomMember = Annotated[Member, Depends(room_member)]

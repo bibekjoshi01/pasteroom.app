@@ -9,6 +9,7 @@ from pathlib import Path
 
 # Settings are read once at import, so configure them before importing the app.
 os.environ["CLEANUP_INTERVAL_SECONDS"] = "0"  # tests run cleanup explicitly
+os.environ["RATE_LIMIT_ENABLED"] = "true"  # tests check the limits, whatever .env says
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -62,7 +63,7 @@ def _schema() -> None:
 
 @pytest.fixture(autouse=True)
 def _clean_state() -> Iterator[None]:
-    for limiter in (deps.create_room_limiter, deps.join_limiter, deps.items_limiter):
+    for limiter in deps.ALL_LIMITERS:
         limiter.reset()
     yield
     run(_truncate_tables())

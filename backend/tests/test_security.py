@@ -23,15 +23,17 @@ def test_garbage_hash_never_verifies() -> None:
 
 def test_token_round_trip() -> None:
     room_id = uuid.uuid4()
-    token = create_room_token(room_id, time.time() + 60)
+    granted = read_room_token(create_room_token(room_id, time.time() + 60, "m1", True))
 
-    assert read_room_token(token) == room_id
+    assert granted is not None
+    assert (granted.room_id, granted.member_id, granted.is_owner) == (room_id, "m1", True)
 
 
 def test_tampered_token_is_rejected() -> None:
-    token = create_room_token(uuid.uuid4(), time.time() + 60)
+    token = create_room_token(uuid.uuid4(), time.time() + 60, "m1", False)
     payload, signature = token.split(".")
-    forged = create_room_token(uuid.uuid4(), time.time() + 60).split(".")[0]
+    # E.g. a member trying to promote itself to owner.
+    forged = create_room_token(uuid.uuid4(), time.time() + 60, "m1", True).split(".")[0]
 
     assert read_room_token(f"{forged}.{signature}") is None
     assert read_room_token(f"{payload}.{signature[:-2]}xx") is None
@@ -39,4 +41,4 @@ def test_tampered_token_is_rejected() -> None:
 
 
 def test_expired_token_is_rejected() -> None:
-    assert read_room_token(create_room_token(uuid.uuid4(), time.time() - 1)) is None
+    assert read_room_token(create_room_token(uuid.uuid4(), time.time() - 1, "m1", False)) is None

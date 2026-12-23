@@ -3,9 +3,11 @@
 Passwords: scrypt, a deliberately slow, memory-hard hash. We store only the hash
 and a random salt, never the password, so a database leak doesn't reveal them.
 
-Tokens: after someone joins a room (with the password, if it has one) they get
-a token proving it. It's signed with SECRET_KEY using HMAC, so the server can
-verify it without storing sessions, and nobody can forge or alter one.
+Tokens: after someone creates or joins a room (with the password, if it has
+one) they get a token proving it. It also carries a random member id for that
+device and whether it created the room, which decides what it may delete.
+It's signed with SECRET_KEY using HMAC, so the server can verify it without
+storing sessions, and nobody can forge or alter one (e.g. to claim ownership).
 """
 
 import base64
@@ -15,6 +17,7 @@ import json
 import secrets
 import time
 import uuid
+from dataclasses import dataclass
 
 from app.core.config import get_settings
 
@@ -54,13 +57,27 @@ def _sign(payload: str) -> str:
     return _b64(hmac.new(key, payload.encode(), hashlib.sha256).digest())
 
 
-def create_room_token(room_id: uuid.UUID, expires_at_ts: float) -> str:
-    payload = _b64(json.dumps({"r": str(room_id), "e": int(expires_at_ts)}).encode())
+@dataclass(frozen=True)
+class RoomPass:
+    """What a valid token proves: access to a room, as a given member."""
+
+    room_id: uuid.UUID
+    member_id: str
+    is_owner: bool
+
+
+def new_member_id() -> str:
+    return secrets.token_hex(16)
+
+
+def create_room_token(room_id: uuid.UUID, expires_at_ts: float, member_id: str, is_owner: bool) -> str:
+    claims = {"r": str(room_id), "e": int(expires_at_ts), "m": member_id, "o": is_owner}
+    payload = _b64(json.dumps(claims).encode())
     return f"{payload}.{_sign(payload)}"
 
 
-def read_room_token(token: str) -> uuid.UUID | None:
-    """Return the room id the token grants access to, or None if invalid or expired."""
+def read_room_token(token: str) -> RoomPass | None:
+    """What the token grants, or None if it's invalid or expired."""
     try:
         payload, signature = token.split(".")
         if not hmac.compare_digest(signature, _sign(payload)):
@@ -68,6 +85,6 @@ def read_room_token(token: str) -> uuid.UUID | None:
         data = json.loads(_unb64(payload))
         if data["e"] < time.time():
             return None
-        return uuid.UUID(data["r"])
-    except (ValueError, KeyError, TypeError):
+        return RoomPass(uuid.UUID(data["r"]), str(data["m"]), data["o"] is True)
+    except (ValueError, KeyError, TypeError, AttributeError):
         return None

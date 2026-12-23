@@ -11,14 +11,28 @@ from collections import defaultdict, deque
 from fastapi import HTTPException, Request, status
 
 
+# Forget clients that have gone quiet at most this often, so memory stays
+# proportional to recently active clients rather than every IP ever seen.
+_SWEEP_EVERY_SECONDS = 60
+
+
 class RateLimiter:
     def __init__(self, limit: int, window_seconds: float) -> None:
         self.limit = limit
         self.window = window_seconds
         self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._last_sweep = time.monotonic()
+
+    def _sweep(self, now: float) -> None:
+        cutoff = now - self.window
+        for key in [k for k, hits in self._hits.items() if not hits or hits[-1] <= cutoff]:
+            del self._hits[key]
+        self._last_sweep = now
 
     def check(self, key: str) -> None:
         now = time.monotonic()
+        if now - self._last_sweep >= _SWEEP_EVERY_SECONDS:
+            self._sweep(now)
         hits = self._hits[key]
         while hits and hits[0] <= now - self.window:
             hits.popleft()
@@ -33,6 +47,10 @@ class RateLimiter:
 
     def reset(self) -> None:
         self._hits.clear()
+
+    def __len__(self) -> int:
+        """Number of clients currently tracked."""
+        return len(self._hits)
 
 
 def client_ip(request: Request) -> str:

@@ -6,6 +6,7 @@ the same methods; nothing else needs to change.
 """
 
 import shutil
+import time
 import uuid
 from functools import lru_cache
 from pathlib import Path
@@ -22,9 +23,39 @@ class FileTooLarge(Exception):
     pass
 
 
+class StorageUnavailable(Exception):
+    """The storage directory can't be written to."""
+
+
 class LocalStorage:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
+
+    def ensure_writable(self) -> None:
+        """Create the storage directory if needed and prove we can write to it."""
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            probe = self.root / f".write-test-{uuid.uuid4().hex}"
+            probe.write_bytes(b"ok")
+            probe.unlink()
+        except OSError as e:
+            raise StorageUnavailable(f"Storage directory {self.root} is not writable: {e}") from e
+
+    def free_bytes(self) -> int:
+        return shutil.disk_usage(self.root).free
+
+    def room_ids_older_than(self, seconds: float) -> list[uuid.UUID]:
+        """Room folders on disk that haven't changed for a while (for orphan cleanup)."""
+        cutoff = time.time() - seconds
+        found = []
+        for entry in self.root.iterdir():
+            try:
+                room_id = uuid.UUID(entry.name)
+            except ValueError:
+                continue  # not one of ours
+            if entry.is_dir() and entry.stat().st_mtime < cutoff:
+                found.append(room_id)
+        return found
 
     def path_for(self, room_id: uuid.UUID, item_id: uuid.UUID) -> Path:
         # Built only from UUIDs we generated, never from user-supplied names,

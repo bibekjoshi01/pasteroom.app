@@ -8,9 +8,18 @@ from app.core.config import get_settings
 
 # One engine per process. It owns a pool of reusable connections, so we don't
 # pay the cost of opening a new Postgres connection on every request.
+_settings = get_settings()
 engine = create_async_engine(
-    get_settings().database_url,
+    _settings.database_url,
     pool_pre_ping=True,  # discard connections that died while idle
+    pool_size=_settings.db_pool_size,
+    max_overflow=_settings.db_max_overflow,
+    pool_timeout=10,  # waiting for a free pooled connection
+    pool_recycle=1800,  # replace connections before proxies/firewalls silently drop them
+    connect_args={
+        "timeout": _settings.db_connect_timeout_seconds,
+        "command_timeout": _settings.db_command_timeout_seconds,
+    },
     echo=False,
 )
 

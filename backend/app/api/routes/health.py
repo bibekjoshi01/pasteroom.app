@@ -2,6 +2,7 @@
 
 from typing import Annotated, Literal
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -9,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.storage import LocalStorage, StorageUnavailable, get_storage
 
 router = APIRouter(tags=["health"])
 
@@ -21,6 +23,7 @@ class HealthResponse(BaseModel):
 class ReadyResponse(BaseModel):
     status: Literal["ready"]
     database: Literal["ok"]
+    storage: Literal["ok"]
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -31,10 +34,18 @@ def health() -> HealthResponse:
 
 
 @router.get("/ready", response_model=ReadyResponse)
-async def ready(db: Annotated[AsyncSession, Depends(get_db)]) -> ReadyResponse:
-    """Readiness: the app can do useful work, i.e. the database answers."""
+async def ready(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    storage: Annotated[LocalStorage, Depends(get_storage)],
+) -> ReadyResponse:
+    """Readiness: the app can do useful work, i.e. the database answers and
+    uploads can be written."""
     try:
         await db.execute(text("SELECT 1"))
     except Exception:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Database unavailable")
-    return ReadyResponse(status="ready", database="ok")
+    try:
+        await anyio.to_thread.run_sync(storage.ensure_writable)
+    except StorageUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Storage unavailable")
+    return ReadyResponse(status="ready", database="ok", storage="ok")

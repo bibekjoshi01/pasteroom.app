@@ -90,7 +90,7 @@ def test_filename_cannot_escape_storage(client: TestClient, make_room: Callable[
     # Stored under our own UUID path; the name is only metadata.
     assert not (storage.root.parent / "evil.sh").exists()
     assert len(list(storage.root.rglob("*"))) == 2  # room dir + one file
-    assert item["file"]["name"] == "../../evil.sh"
+    assert item["file"]["name"] == "evil.sh"  # directories stripped from the label too
 
 
 def test_oversize_file_is_rejected_and_not_kept(
@@ -155,3 +155,65 @@ def test_cleanup_deletes_expired_items_rooms_and_files(
     items = client.get("/api/v1/rooms/keep/items", headers=auth(keep)).json()
     assert [i["file"]["name"] for i in items] == ["stays.txt"]
     assert len([p for p in storage.root.rglob("*") if p.is_file()]) == 1
+
+
+def join(client: TestClient, session: dict, password: str | None = None) -> dict:
+    code = session["room"]["code"]
+    body = {"password": password} if password else {}
+    response = client.post(f"/api/v1/rooms/{code}/join", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_creator_is_owner_and_joiners_are_not(client: TestClient, make_room: Callable[..., dict]) -> None:
+    owner = make_room()
+    assert owner["is_owner"] is True
+    assert join(client, owner)["is_owner"] is False
+
+
+def test_items_say_whose_they_are(client: TestClient, make_room: Callable[..., dict]) -> None:
+    owner = make_room()
+    guest = join(client, owner)
+    share_text(client, guest, "from guest")
+    code = owner["room"]["code"]
+
+    [as_guest] = client.get(f"/api/v1/rooms/{code}/items", headers=auth(guest)).json()
+    [as_owner] = client.get(f"/api/v1/rooms/{code}/items", headers=auth(owner)).json()
+
+    assert (as_guest["mine"], as_guest["can_delete"]) == (True, True)
+    assert (as_owner["mine"], as_owner["can_delete"]) == (False, True)
+
+
+def test_members_can_delete_only_their_own_items(client: TestClient, make_room: Callable[..., dict]) -> None:
+    owner = make_room()
+    alice, bob = join(client, owner), join(client, owner)
+    code = owner["room"]["code"]
+    by_alice = share_text(client, alice, "alice").json()
+    by_owner = share_text(client, owner, "owner").json()
+
+    for item in (by_alice, by_owner):
+        response = client.delete(f"/api/v1/rooms/{code}/items/{item['id']}", headers=auth(bob))
+        assert response.status_code == 403
+        assert response.json()["detail"].startswith("You can only delete your own items")
+    assert client.get(f"/api/v1/rooms/{code}/items", headers=auth(bob)).json()[0]["can_delete"] is False
+
+    assert client.delete(f"/api/v1/rooms/{code}/items/{by_alice['id']}", headers=auth(alice)).status_code == 204
+
+
+def test_owner_can_delete_anyones_items(client: TestClient, make_room: Callable[..., dict], storage: LocalStorage) -> None:
+    owner = make_room()
+    guest = join(client, owner)
+    code = owner["room"]["code"]
+    item = upload(client, guest).json()
+
+    assert client.delete(f"/api/v1/rooms/{code}/items/{item['id']}", headers=auth(owner)).status_code == 204
+    assert not storage.path_for(item_room_id(owner), item["id"]).exists()
+
+
+def item_room_id(session: dict):
+    # The room id isn't in the public API; read it from the database.
+    async def fetch():
+        async with test_engine.connect() as conn:
+            return (await conn.execute(text("SELECT id FROM rooms WHERE code = :c"), {"c": session["room"]["code"]})).scalar_one()
+
+    return run(fetch())

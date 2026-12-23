@@ -14,11 +14,11 @@ def test_health_returns_ok(client: TestClient) -> None:
     assert isinstance(body["version"], str)
 
 
-def test_ready_checks_database(client: TestClient) -> None:
+def test_ready_checks_database_and_storage(client: TestClient) -> None:
     response = client.get("/ready")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "database": "ok"}
+    assert response.json() == {"status": "ready", "database": "ok", "storage": "ok"}
 
 
 def test_ready_returns_503_when_database_is_down(client: TestClient) -> None:

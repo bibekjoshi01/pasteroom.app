@@ -29,8 +29,12 @@ Browser ──HTTPS──► Next.js (static UI)
                       └──────► disk: STORAGE_DIR (file contents)
 ```
 
-- Joining a room returns a signed **access token**; every room request sends it
-  as `Authorization: Bearer <token>`. No cookies, no server-side sessions.
+- Creating or joining a room returns a signed **access token**; every room request
+  sends it as `Authorization: Bearer <token>`. No cookies, no server-side sessions.
+- The token also carries a random **member id** for that device and whether it
+  created the room. Items record their author's member id, so anyone can delete
+  their own items and the room's creator can delete any; the server enforces this
+  (403 otherwise). Closing the tab forgets the identity: joining again gives a new one.
 - Devices stay in sync by fetching the room's items every 3 seconds while the
   tab is visible. (Planned: WebSocket push.)
 
@@ -45,7 +49,7 @@ Browser ──HTTPS──► Next.js (static UI)
 | `POST` | `/api/v1/rooms/{code}/items/text` | Share text 🔒 |
 | `POST` | `/api/v1/rooms/{code}/items/file` | Upload a file (multipart) 🔒 |
 | `GET` | `/api/v1/rooms/{code}/items/{id}/file` | Download a file 🔒 |
-| `DELETE` | `/api/v1/rooms/{code}/items/{id}` | Delete for everyone 🔒 |
+| `DELETE` | `/api/v1/rooms/{code}/items/{id}` | Delete for everyone: own items, or any for the room's creator 🔒 |
 | `GET` | `/health`, `/ready` | Liveness / readiness (database) checks |
 
 🔒 needs the room token. In development the interactive docs are at
@@ -117,17 +121,61 @@ Set these environment variables (see `backend/.env.example` for all of them):
 | `CORS_ORIGINS` | `https://localshare.example.com` |
 | `STORAGE_DIR` | `/var/lib/localshare/uploads` (persistent disk) |
 
-The app refuses to start outside development without a strong `SECRET_KEY`.
+Quotas (`MAX_ROOM_ITEMS`, `MAX_ROOM_BYTES`, `MIN_FREE_DISK_BYTES`), pool sizes and
+timeouts have sensible defaults; see `.env.example`.
+
+The app **refuses to start** outside development if `SECRET_KEY` is weak, if
+`DEBUG=true`, or if rate limiting is switched off. It also checks at startup that
+`STORAGE_DIR` is writable.
 
 ```bash
 pip install -r requirements.txt
-alembic upgrade head
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+alembic upgrade head          # run on every deploy, before starting the new version
+uvicorn app.main:app --host 127.0.0.1 --port 8000 \
+  --proxy-headers --forwarded-allow-ips=127.0.0.1 \
+  --timeout-graceful-shutdown 30 --no-server-header
 ```
 
-Run it under a process manager (systemd, supervisord) so it restarts on failure.
+`--proxy-headers` matters: rate limits are per client IP, and without it every
+request appears to come from Nginx.
+
 Use **one** process for now: rate-limit counters live in memory, and uploads
-are stored on this server's disk.
+are stored on this server's disk. (Cleanup is already safe with several
+processes: a database lock lets only one run it at a time.)
+
+Run it under systemd so it starts on boot and restarts on failure:
+
+```ini
+# /etc/systemd/system/localshare-api.service
+[Unit]
+Description=LocalShare API
+After=network-online.target postgresql.service
+
+[Service]
+User=localshare
+WorkingDirectory=/opt/localshare/backend
+EnvironmentFile=/opt/localshare/backend/.env
+ExecStart=/opt/localshare/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1 --timeout-graceful-shutdown 30 --no-server-header
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/localshare/uploads
+
+[Install]
+WantedBy=multi-user.target
+```
+
+### Operating it
+
+- **Health checks:** `GET /health` (process is up) and `GET /ready` (database
+  answers and storage is writable; 503 otherwise). Point uptime monitoring at `/ready`.
+- **Logs** go to stdout (`journalctl -u localshare-api`). Every response has an
+  `X-Request-ID`; unexpected errors are logged with it, and users see it as
+  "Ref: …" in the error message, so a reported problem can be found in the logs.
+- **Backups:** nothing needs backing up. Every room deletes itself within 24 hours.
+- **Disk:** uploads stop (with a clear message) before the disk fills, and
+  cleanup also removes upload folders left behind by crashes.
 
 ### Frontend
 
@@ -144,8 +192,10 @@ npm start                             # serves on port 3000
 server {
     server_name api.localshare.example.com;
     client_max_body_size 105m;          # must exceed MAX_UPLOAD_BYTES
+    client_body_timeout 120s;           # slow phones on lab Wi-Fi
     location / {
         proxy_pass http://127.0.0.1:8000;
+        proxy_read_timeout 120s;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -165,3 +215,6 @@ Add HTTPS with Let's Encrypt (`certbot --nginx`).
 - Single backend process: in-memory rate limits and local-disk file storage.
   Scaling out needs Redis for limits and object storage (S3/R2) for files.
 - Anyone with a public room's code can join it, so use a password for anything sensitive.
+- A device's identity (what it may delete) lasts while its browser tab is open.
+- Files are stored as uploaded, unencrypted, and not virus-scanned; they're always
+  downloaded as attachments, never opened in the browser on our domain.

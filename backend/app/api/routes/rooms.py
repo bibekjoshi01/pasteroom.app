@@ -1,6 +1,14 @@
 from fastapi import APIRouter, HTTPException, status
 
-from app.api.deps import DbSession, RoomFromCode, Storage, create_room_limiter, join_limiter, limit
+from app.api.deps import (
+    DbSession,
+    RoomFromCode,
+    Storage,
+    create_room_limiter,
+    join_limiter,
+    limit,
+    lookup_limiter,
+)
 from app.schemas.room import RoomCreate, RoomJoin, RoomPublic, RoomSession
 from app.services import rooms as room_service
 
@@ -21,7 +29,7 @@ async def create_room(data: RoomCreate, db: DbSession, storage: Storage) -> Room
         raise HTTPException(status.HTTP_409_CONFLICT, "That code is already taken. Try another one.")
 
 
-@router.get("/{code}", response_model=RoomPublic)
+@router.get("/{code}", response_model=RoomPublic, dependencies=[limit(lookup_limiter)])
 async def get_room(room: RoomFromCode) -> RoomPublic:
     """Public details, so a client knows whether to ask for a password before joining."""
     return RoomPublic.model_validate(room)

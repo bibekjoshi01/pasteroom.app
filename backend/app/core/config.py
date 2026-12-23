@@ -24,9 +24,16 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     environment: Literal["development", "staging", "production"] = "development"
     debug: bool = False
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     # Async driver (asyncpg). Format: postgresql+asyncpg://user:password@host:port/dbname
     database_url: str = "postgresql+asyncpg://localshare:localshare@localhost:5432/localshare"
+    # Connection pool: at most pool_size + max_overflow open connections per process.
+    db_pool_size: int = 10
+    db_max_overflow: int = 10
+    # Fail fast instead of hanging requests when Postgres is unreachable or stuck.
+    db_connect_timeout_seconds: float = 10
+    db_command_timeout_seconds: float = 30
 
     # Signs room access tokens. Anyone who knows it can forge access to any room.
     secret_key: str = INSECURE_DEV_SECRET
@@ -36,15 +43,24 @@ class Settings(BaseSettings):
 
     # Uploaded files are stored on disk under this directory.
     storage_dir: str = "./data/uploads"
-    max_upload_bytes: int = 100 * 1024 * 1024  # 100 MB
+    max_upload_bytes: int = 100 * 1024 * 1024  # 100 MB per file
+    # Per-room caps, so one room can't fill the disk or grow without bound.
+    max_room_items: int = 500
+    max_room_bytes: int = 1024 * 1024 * 1024  # 1 GB of files per room
+    # Uploads are refused while the disk has less free space than this.
+    min_free_disk_bytes: int = 1024 * 1024 * 1024  # 1 GB
 
     # How often expired rooms, items and files are deleted. 0 disables the job.
     cleanup_interval_seconds: int = 60
 
-    # Abuse limits, per client IP address.
+    # Abuse limits, per client IP address. Turn off only for local development:
+    # repeated testing from one machine hits them quickly.
+    rate_limit_enabled: bool = True
     rate_limit_create_room_per_hour: int = 30
     rate_limit_join_per_5_minutes: int = 30
     rate_limit_items_per_minute: int = 120
+    # Looking up a room by code; stops scripts from enumerating short codes.
+    rate_limit_lookup_per_minute: int = 60
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -63,6 +79,10 @@ class Settings(BaseSettings):
                 "outside development. Generate one with: "
                 "python -c 'import secrets; print(secrets.token_urlsafe(48))'"
             )
+        if self.environment != "development" and not self.rate_limit_enabled:
+            raise ValueError("RATE_LIMIT_ENABLED=false is only allowed in development.")
+        if self.environment != "development" and self.debug:
+            raise ValueError("DEBUG=true is only allowed in development: it exposes tracebacks.")
         return self
 
 

@@ -4,7 +4,7 @@ layout and the public API contract can then change independently."""
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, field_validator
 
 from app.core.limits import (
     CODE_PATTERN,
@@ -13,8 +13,21 @@ from app.core.limits import (
     PASSWORD_MIN,
     ROOM_NAME_MAX,
 )
+from app.core.text import clean_line
 
-RoomName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=ROOM_NAME_MAX)]
+
+
+def clean_label(value: object) -> object:
+    """Drop control characters (incl. NUL, which Postgres can't store) from one-line labels."""
+    return clean_line(value) if isinstance(value, str) else value
+
+
+# Order matters: clean first, then trim and check the length of what's left.
+RoomName = Annotated[
+    str,
+    BeforeValidator(clean_label),
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=ROOM_NAME_MAX),
+]
 Password = Annotated[str, Field(min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)]
 
 
@@ -63,3 +76,4 @@ class RoomSession(BaseModel):
 
     room: RoomPublic
     token: str
+    is_owner: bool
