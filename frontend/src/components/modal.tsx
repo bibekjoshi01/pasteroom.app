@@ -29,7 +29,7 @@ export function Modal({ title, description, onClose, children }: Props) {
       onClick={(e) => {
         if (e.target === ref.current) ref.current.close();
       }}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md rounded-[28px] border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-sm"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md rounded-2xl border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-sm"
     >
       <div className="relative p-6 sm:p-7">
         <h2 id={titleId} className="pr-10 font-display text-2xl font-bold tracking-tight">

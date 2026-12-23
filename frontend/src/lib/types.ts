@@ -5,6 +5,8 @@ export type Item = {
   sender: string; // device name, e.g. "Blue Falcon"
   createdAt: number; // epoch ms
   expiresAt: number; // epoch ms
+  mine: boolean; // shared from this device
+  canDelete: boolean; // own item, or this device created the room (checked by the server too)
 } & ({ kind: "text"; text: string } | { kind: "file"; file: FileInfo });
 
 /** What the UI is allowed to know about a room. Never includes the password. */

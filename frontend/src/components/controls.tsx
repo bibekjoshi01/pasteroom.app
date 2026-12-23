@@ -21,7 +21,7 @@ export function Switch({
   return (
     <label
       htmlFor={id}
-      className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-line bg-paper px-4 py-3.5"
+      className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-line bg-paper px-4 py-3.5"
     >
       <span>
         <span className="block text-sm font-semibold">{label}</span>
@@ -77,7 +77,7 @@ export function ExpiryChips({
             <label
               key={o.ms}
               className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-sm font-medium transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent ${
-                selected ? "border-ink bg-ink text-paper" : "border-line bg-paper hover:border-ink/30"
+                selected ? "border-accent bg-accent text-accent-ink" : "border-line bg-paper hover:border-ink/30"
               }`}
             >
               <input

@@ -120,7 +120,7 @@ export function Composer({ onShareText, onShareFiles }: Props) {
       )}
 
       {dragging && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-3xl bg-surface/90 font-display text-xl font-bold text-accent-text">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-2xl bg-surface/90 font-display text-xl font-bold text-accent-text">
           Drop to Share
         </div>
       )}

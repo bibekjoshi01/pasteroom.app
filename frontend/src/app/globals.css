@@ -6,33 +6,33 @@
 
 /* Design tokens. Components use these names (bg-paper, text-muted, border-line,
    bg-accent...) instead of raw colors, so both themes stay consistent.
-   Accent shades were picked for WCAG contrast: accent on paper passes for large
-   text, accent-text passes for small text, and ink on accent passes everywhere. */
+   Accent shades were picked for WCAG AA contrast: white (accent-ink) on accent and
+   accent-text on paper/surface both pass for small text. */
 :root {
-  --paper: #f4f1ea;
-  --surface: #fffdf8;
-  --ink: #16140f;
-  --muted: #6b665c;
-  --line: #e3ddd0;
-  --dot: rgb(22 20 15 / 0.07);
-  --accent: #ea4c13;
-  --accent-ink: #16140f;
-  --accent-text: #b23a0c;
-  --accent-soft: #fde3d6;
+  --paper: #f6f7f9;
+  --surface: #ffffff;
+  --ink: #0f172a;
+  --muted: #5b6475;
+  --line: #e3e7ee;
+  --dot: rgb(15 23 42 / 0.08);
+  --accent: #2563eb;
+  --accent-ink: #ffffff;
+  --accent-text: #1d4ed8;
+  --accent-soft: #e8efff;
   color-scheme: light; /* native controls (scrollbars) match the theme */
 }
 
 .dark {
-  --paper: #12110f;
-  --surface: #1b1a17;
-  --ink: #f3efe6;
-  --muted: #9a9488;
-  --line: #2e2c27;
-  --dot: rgb(243 239 230 / 0.06);
-  --accent: #ff6b35;
-  --accent-ink: #16140f;
-  --accent-text: #ff8a5c;
-  --accent-soft: #3a1f14;
+  --paper: #0b0f17;
+  --surface: #121826;
+  --ink: #e8edf6;
+  --muted: #8b95a8;
+  --line: #222b3b;
+  --dot: rgb(232 237 246 / 0.07);
+  --accent: #3b6cf6;
+  --accent-ink: #ffffff;
+  --accent-text: #8fb0ff;
+  --accent-soft: #16224a;
   color-scheme: dark;
 }
 
@@ -46,13 +46,14 @@
   --color-accent-ink: var(--accent-ink);
   --color-accent-text: var(--accent-text);
   --color-accent-soft: var(--accent-soft);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-display: var(--font-bricolage);
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains-mono);
+  --font-display: var(--font-inter-tight);
 }
 
 body {
   background-color: var(--paper);
+  /* Subtle dot grid behind everything. */
   background-image: radial-gradient(var(--dot) 1px, transparent 1px);
   background-size: 24px 24px;
   color: var(--ink);

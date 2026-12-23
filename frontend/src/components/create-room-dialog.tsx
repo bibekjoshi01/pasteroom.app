@@ -163,16 +163,13 @@ export function CreateRoomDialog({
         {errorFor("form") && (
           <p
             role="alert"
-            className="rounded-2xl bg-red-500/10 px-4 py-3 text-sm font-medium text-red-700 dark:text-red-300"
+            className="rounded-xl bg-red-500/10 px-4 py-3 text-sm font-medium text-red-700 dark:text-red-300"
           >
             {errorFor("form")}
           </p>
         )}
 
         <div className="mt-1 flex gap-2">
-          <button type="button" onClick={onClose} className={btnGhost}>
-            Cancel
-          </button>
           <button
             type="submit"
             disabled={busy}

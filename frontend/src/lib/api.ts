@@ -26,6 +26,8 @@ type ItemDto = {
   file: { name: string; size: number; content_type: string | null } | null;
   created_at: string;
   expires_at: string;
+  mine: boolean;
+  can_delete: boolean;
 };
 
 export type Session = { room: RoomInfo; token: string };
@@ -46,6 +48,8 @@ function toItem(dto: ItemDto): Item {
     sender: dto.sender,
     createdAt: Date.parse(dto.created_at),
     expiresAt: Date.parse(dto.expires_at),
+    mine: dto.mine,
+    canDelete: dto.can_delete,
   };
   if (dto.kind === "file" && dto.file) {
     const file: FileInfo = { name: dto.file.name, size: dto.file.size };

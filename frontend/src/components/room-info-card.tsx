@@ -50,7 +50,7 @@ export function RoomInfoCard({ room, origin }: Props) {
   return (
     <section className={`${card} p-5`} aria-label="Room Info">
       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-center text-muted">Invite With This Code</p>
-      <p className="mt-3 select-all break-all rounded-2xl border-2 border-dashed border-line bg-paper py-4 text-center font-mono text-3xl font-semibold tracking-[0.2em]">
+      <p className="mt-3 select-all break-all rounded-xl border-2 border-dashed border-line bg-paper py-4 text-center font-mono text-3xl font-semibold tracking-[0.2em]">
         {room.code}
       </p>
       <div className="mt-3 grid grid-cols-2 gap-2">
@@ -82,14 +82,14 @@ export function RoomInfoCard({ room, origin }: Props) {
         </Row>
       </dl>
 
-      <div className={`mt-2 rounded-2xl p-4 ${almostGone ? "bg-accent-soft" : "bg-paper"}`}>
+      <div className={`mt-2 rounded-xl p-4 ${almostGone ? "bg-amber-500/10" : "bg-paper"}`}>
         <div className="flex items-center justify-between gap-3">
           <p className="flex items-center gap-1.5 text-sm text-muted">
             <ClockIcon className="size-4" /> Time Remaining
           </p>
           {/* Not announced every second; screen readers can read it on demand. */}
           <p
-            className={`font-mono text-xl font-semibold tabular-nums ${almostGone ? "text-accent-text" : ""}`}
+            className={`font-mono text-xl font-semibold tabular-nums ${almostGone ? "text-amber-700 dark:text-amber-400" : ""}`}
             aria-label={`Time Remaining: ${formatCountdown(remainingMs)}`}
           >
             {formatCountdown(remainingMs)}
@@ -103,7 +103,7 @@ export function RoomInfoCard({ room, origin }: Props) {
           aria-valuemax={100}
           aria-valuenow={Math.round(remainingPct)}
         >
-          <div className="h-full rounded-full bg-accent transition-[width] duration-1000 ease-linear" style={{ width: `${remainingPct}%` }} />
+          <div className={`h-full rounded-full transition-[width] ${almostGone ? "bg-amber-500" : "bg-accent"} duration-1000 ease-linear`} style={{ width: `${remainingPct}%` }} />
         </div>
       </div>
     </section>
