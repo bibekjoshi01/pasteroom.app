@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ComponentType, type ReactNode } from "react";
+import { useState, type ComponentType } from "react";
 import Link from "next/link";
 
 import type { ShareState } from "@/hooks/use-share-state";
@@ -9,7 +9,8 @@ import { timeLeft } from "@/lib/format";
 import type { RoomInfo } from "@/lib/types";
 import { ArrowRightIcon, CloseIcon, EnterIcon, LockIcon, PlusIcon } from "./icons";
 import { JoinRoomDialog } from "./join-room-dialog";
-import { Logo, LogoMark } from "./logo";
+import { Logo } from "./logo";
+import { SiteFooter } from "./site-footer";
 import { ThemeToggle } from "./theme-toggle";
 
 type Props = Pick<
@@ -25,8 +26,6 @@ type Props = Pick<
   | "continueRoom"
   | "forgetRoom"
 > & {
-  /** Server-rendered sections shown below the hero (guide, FAQ). */
-  children?: ReactNode;
 };
 
 const STEPS = [
@@ -151,7 +150,6 @@ export function HomeScreen({
   remembered,
   continueRoom,
   forgetRoom,
-  children,
 }: Props) {
   // Opening a shared link (/?room=code) lands here with the Join prompt ready.
   // The code is only known once the browser state loads, so open it when it arrives
@@ -174,7 +172,7 @@ export function HomeScreen({
       </header>
 
       <main className="mx-auto w-full max-w-5xl px-5">
-        {/* The hero fills the first screen; the guide and FAQ follow below the fold. */}
+        {/* The hero fills the first screen; About and FAQs are linked from the footer. */}
         <section
           aria-labelledby="hero-title"
           className="flex min-h-[calc(100svh-5rem)] flex-col justify-center pb-12 pt-6"
@@ -241,17 +239,9 @@ export function HomeScreen({
           </ol>
         </section>
 
-        {children}
       </main>
 
-      <footer className="border-t border-line">
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-5 py-8 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
-          <span className="inline-flex items-center gap-2 font-semibold text-ink">
-            <LogoMark className="size-6" /> PasteRoom
-          </span>
-          <p>Free, temporary sharing of text, code and files between your devices.</p>
-        </div>
-      </footer>
+      <SiteFooter />
 
       {dialog === "create" && (
         <CreateRoomDialog

@@ -126,3 +126,32 @@ export const MoonIcon = (p: P) => (
     <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
   </Icon>
 );
+export const ShieldIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z" />
+    <path d="M9 12l2 2 4-4" />
+  </Icon>
+);
+export const BoltIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+  </Icon>
+);
+export const DevicesIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="2" y="4" width="14" height="10" rx="2" />
+    <path d="M6 18h6" />
+    <rect x="17" y="8" width="5" height="12" rx="1.5" />
+  </Icon>
+);
+export const UserOffIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="10" cy="8" r="4" />
+    <path d="M3 21a7 7 0 0 1 11-5.7M17 17l4 4m0-4l-4 4" />
+  </Icon>
+);
+export const ChevronDownIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M6 9l6 6 6-6" />
+  </Icon>
+);

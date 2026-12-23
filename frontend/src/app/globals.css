@@ -106,7 +106,27 @@ dialog[open]::backdrop {
     opacity: 0;
   }
 }
+/* FAQ answers slide open where the browser can animate <details>; elsewhere they just open. */
+@supports (interpolate-size: allow-keywords) {
+  .faq {
+    interpolate-size: allow-keywords;
+  }
+  .faq details::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition:
+      block-size 250ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      content-visibility 250ms allow-discrete;
+  }
+  .faq details[open]::details-content {
+    block-size: auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .faq details::details-content {
+    transition: none;
+  }
   dialog[open],
   dialog[open]::backdrop {
     animation: none;
