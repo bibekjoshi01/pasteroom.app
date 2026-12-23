@@ -17,17 +17,17 @@ themselves after 5 minutes to 24 hours.
 ## Architecture
 
 ```
-localshare/
-├── frontend/   Next.js + TypeScript + Tailwind CSS   (browser UI)
-└── backend/    Python + FastAPI + PostgreSQL         (REST API, file storage)
+pasteroom/
+├── frontend/
+└── backend/
 ```
 
 ```
 Browser ──HTTPS──► Next.js (static UI)
    │
-   └──────HTTPS──► FastAPI ──► PostgreSQL (rooms, members, item metadata)
-                      ├──────► disk: STORAGE_DIR (file contents)
-                      └──────► Redis (production: rate limits, live-update fan-out)
+   └──────HTTPS──► FastAPI ──► PostgreSQL
+                      ├──────► disk: STORAGE_DIR
+                      └──────► Redis
 ```
 
 - Creating or joining a room adds a **member** (a row in `room_members`) and returns
@@ -53,26 +53,6 @@ Browser ──HTTPS──► Next.js (static UI)
   a fresh snapshot, so nothing is missed. A stream that goes quiet for 35 s (the
   server pings every 15 s) counts as dead. If streams keep failing, the client
   also refreshes with plain requests while retrying.
-
-### API
-
-| Method | Path | Purpose |
-|---|---|---|
-| `POST` | `/api/v1/rooms` | Create a room → room + token |
-| `GET` | `/api/v1/rooms/{code}` | Public details (name, is it protected?) |
-| `POST` | `/api/v1/rooms/{code}/join` | Password (if any) → token |
-| `POST` | `/api/v1/rooms/{code}/leave` | Revoke your token 🔒 |
-| `GET` | `/api/v1/rooms/{code}/events` | Live updates (Server-Sent Events): `snapshot`, `item.created`, `item.deleted`, `member.revoked`, `room.gone` 🔒 |
-| `GET` | `/api/v1/rooms/{code}/items` | List items, newest first 🔒 |
-| `POST` | `/api/v1/rooms/{code}/items/text` | Share text 🔒 |
-| `POST` | `/api/v1/rooms/{code}/items/file` | Upload a file (multipart) 🔒 |
-| `GET` | `/api/v1/rooms/{code}/items/{id}/file` | Download a file 🔒 |
-| `DELETE` | `/api/v1/rooms/{code}/items/{id}` | Delete for everyone: own items, or any for the room's creator 🔒 |
-| `GET` | `/health`, `/ready` | Liveness / readiness (database) checks |
-| `GET` | `/health/cleanup` | Cleanup job status; 503 when it keeps failing |
-
-🔒 needs the room token. In development the interactive docs are at
-http://localhost:8000/docs.
 
 ## Local development
 
@@ -122,133 +102,6 @@ alembic revision --autogenerate -m "describe the change"   # then review the fil
 alembic upgrade head
 ```
 
-## Deploying
-
-PasteRoom runs on **one Linux server with Docker Compose**. Everything is in
-[`deploy/`](deploy/):
-
-```
-Internet ──► Caddy :443 (automatic HTTPS) ─┬─ /api/*, /health, /ready ──► api (FastAPI, 2 workers)
-                                          └─ everything else ─────────► web (Next.js)
-             api ──► postgres (rooms, items, members) · redis (rate limits, live events)
-             api ──► uploads volume (file bytes)
-```
-
-Only Caddy is reachable from outside. The site and the API share one domain, so
-there is no CORS and the browser makes no extra preflight requests.
-
-### First deploy
-
-1. **A server:** Ubuntu 24.04 (or similar) with 2 GB RAM and 40 GB disk is
-   plenty to start. Open only ports 22, 80 and 443 (e.g. `ufw allow OpenSSH`,
-   `ufw allow 80`, `ufw allow 443`, `ufw enable`).
-2. **DNS:** point an `A` record (and `AAAA` for IPv6) for your domain, and for
-   `www.`, at the server. Caddy needs this to get the certificate.
-3. **Docker:** install Docker Engine with the Compose plugin
-   (`curl -fsSL https://get.docker.com | sh`).
-4. **The code and settings:**
-
-   ```bash
-   git clone <this repository> /opt/pasteroom && cd /opt/pasteroom
-   cp deploy/.env.example deploy/.env
-   nano deploy/.env     # domain, two passwords (openssl rand -hex 32), contact email
-   ```
-
-5. **Start it:**
-
-   ```bash
-   docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
-   ```
-
-   Compose starts Postgres and Redis, runs the migrations once (`migrate`), then
-   the API, the web app and Caddy. Caddy gets the HTTPS certificate on the first
-   request. Check with:
-
-   ```bash
-   docker compose -f deploy/compose.yaml --env-file deploy/.env ps
-   curl https://pasteroom.app/ready
-   ```
-
-### Updating
-
-```bash
-cd /opt/pasteroom && git pull
-docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
-```
-
-Migrations run automatically before the new API starts; if one fails, the old
-version keeps running. On restart, uvicorn gives open requests and live streams
-30 s to finish; browsers reconnect by themselves.
-
-`CONTACT_EMAIL` and the domain are baked into the web app at build time, so
-change them in `deploy/.env` and run the same command to rebuild.
-
-### Settings
-
-`deploy/.env` holds everything that differs per server:
-
-| Variable | Example |
-|---|---|
-| `SITE_ADDRESS` | `pasteroom.app` (the domain Caddy serves) |
-| `SITE_URL` | `https://pasteroom.app` |
-| `POSTGRES_PASSWORD`, `REDIS_PASSWORD` | `openssl rand -hex 32` each |
-| `CONTACT_EMAIL` | shown on the Privacy and Terms pages |
-| `API_WORKERS` | `2` (API processes; raise with CPU cores) |
-
-The API's other settings (quotas, rate limits, timeouts) have production
-defaults; see `backend/.env.example`. The API **refuses to start** in production
-if `DEBUG=true`, if rate limiting is off, or if `REDIS_URL` is missing. There is
-no signing key to manage: room keys are random and checked against their hashes.
-
-### What runs where
-
-- **Caddy** terminates HTTPS (Let's Encrypt, renewed automatically), adds HSTS,
-  compresses pages, caps request bodies (105 MB for the API, 1 MB elsewhere), and
-  passes live-update streams through without buffering. It keeps no access log.
-- **api**: uvicorn with `API_WORKERS` processes, non-root, behind Caddy only, so
-  it trusts Caddy's `X-Forwarded-For` and rate limits see real visitor IPs.
-- **migrate**: runs `alembic upgrade head` and exits; the API waits for it.
-- **postgres**: data in the `postgres` volume. **redis**: password-protected, in
-  memory only, nothing saved to disk (nothing in it needs to survive).
-- **Logs**: every container's log is rotated at 10 MB, 5 files.
-
-Redis keeps rate-limit counters (shared by all API processes) and carries live
-updates between them. If it goes down, rate limits fall back to each process's
-own counts, live streams close until it's back (browsers fall back to plain
-requests), and `/ready` returns 503.
-
-The API can run as several processes on this one server. Several *servers*
-would also need shared file storage, since uploads are on this server's disk
-(swap `LocalStorage` for an S3-compatible store).
-
-### Operating it
-
-- **Health checks:** `GET /health` (process is up), `GET /ready` (database,
-  storage and live updates work; 503 otherwise) and `GET /health/cleanup`. Point
-  an uptime monitor at `/ready` and `/health/cleanup`.
-- **Cleanup** runs inside the API every 60 s: expired rows go in batches of 500,
-  each its own short transaction with a 15 s statement timeout, and a run stops
-  after 20 s (a backlog continues 5 s later), so it never slows requests down.
-  Orphaned files are swept every 30 min. Advisory locks keep it to one process
-  at a time. A failing run is retried next round; after 3 failures in a row it
-  logs an error, and `GET /health/cleanup` returns 503 (it also does if no run has
-  succeeded for 10 minutes). `/ready` reports the cleanup state but stays 200, so
-  a cleanup problem never takes a working server out of rotation.
-- **Logs:** `docker compose -f deploy/compose.yaml --env-file deploy/.env logs -f api`.
-  Every response has an `X-Request-ID`; unexpected errors are logged with it, and
-  users see it as "Ref: …" in the error message, so a reported problem can be
-  found in the logs.
-- **Backups:** nothing needs backing up. Every room deletes itself within 24
-  hours, and the Privacy Policy promises there are no backups of room contents.
-- **Disk:** uploads stop (with a clear message) before the disk fills, and
-  cleanup also removes upload folders left behind by crashes.
-
-### Trying the production setup locally
-
-With Docker running, use another env file with `SITE_ADDRESS=localhost`,
-`SITE_URL=https://localhost:8443`, `HTTP_PORT=8080` and `HTTPS_PORT=8443`, then
-open <https://localhost:8443> (Caddy uses a local, self-signed certificate).
-
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -258,4 +111,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 PasteRoom is licensed under the [Apache License 2.0](LICENSE). You may use,
 change and share the code, including commercially, as long as you keep the
 license and the [NOTICE](NOTICE) file, which credits PasteRoom, with any copy
-or work based on it. The PasteRoom name and logo are not covered by the license.
+or work based on it.
