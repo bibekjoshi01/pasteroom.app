@@ -185,36 +185,3 @@ The API address is baked in at build time:
 NEXT_PUBLIC_API_BASE_URL=https://api.localshare.example.com npm run build
 npm start                             # serves on port 3000
 ```
-
-### Reverse proxy (Nginx example)
-
-```nginx
-server {
-    server_name api.localshare.example.com;
-    client_max_body_size 105m;          # must exceed MAX_UPLOAD_BYTES
-    client_body_timeout 120s;           # slow phones on lab Wi-Fi
-    location / {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_read_timeout 120s;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-server {
-    server_name localshare.example.com;
-    location / { proxy_pass http://127.0.0.1:3000; }
-}
-```
-
-Add HTTPS with Let's Encrypt (`certbot --nginx`).
-
-## Known limitations
-
-- Sync is polling (≈3 s delay). WebSockets are planned.
-- Single backend process: in-memory rate limits and local-disk file storage.
-  Scaling out needs Redis for limits and object storage (S3/R2) for files.
-- Anyone with a public room's code can join it, so use a password for anything sensitive.
-- A device's identity (what it may delete) lasts while its browser tab is open.
-- Files are stored as uploaded, unencrypted, and not virus-scanned; they're always
-  downloaded as attachments, never opened in the browser on our domain.
