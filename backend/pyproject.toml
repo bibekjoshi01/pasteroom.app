@@ -1,0 +1,10 @@
+# Project metadata and tool configuration.
+# Dependencies live in requirements*.txt to keep installation simple for now.
+[project]
+name = "localshare-backend"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
