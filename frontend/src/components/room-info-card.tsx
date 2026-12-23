@@ -7,7 +7,12 @@ import type { RoomInfo } from "@/lib/types";
 import { CheckIcon, ClockIcon, CopyIcon, GlobeIcon, LockIcon } from "./icons";
 import { btnSmall, card } from "./ui";
 
-type Props = { room: RoomInfo; origin: string };
+type Props = {
+  room: RoomInfo;
+  origin: string;
+  /** Without the card frame, for showing inside a dialog on small screens. */
+  bare?: boolean;
+};
 
 /** Ticks every second. Kept inside this card so only the countdown re-renders, not the whole room. */
 function useSecondClock(): number {
@@ -28,7 +33,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function RoomInfoCard({ room, origin }: Props) {
+export function RoomInfoCard({ room, origin, bare = false }: Props) {
   const now = useSecondClock();
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
 
@@ -48,7 +53,7 @@ export function RoomInfoCard({ room, origin }: Props) {
   const almostGone = remainingMs < 5 * 60_000;
 
   return (
-    <section className={`${card} p-5`} aria-label="Room Info">
+    <section className={bare ? "" : `${card} p-5`} aria-label="Room Info">
       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-center text-muted">Invite With This Code</p>
       <p className="mt-3 select-all break-all rounded-xl border-2 border-dashed border-line bg-paper py-4 text-center font-mono text-3xl font-semibold tracking-[0.2em]">
         {room.code}

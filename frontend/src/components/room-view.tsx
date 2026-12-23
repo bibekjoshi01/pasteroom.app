@@ -1,15 +1,23 @@
 "use client";
 
+import { useState } from "react";
+
 import type { ShareState } from "@/hooks/use-share-state";
 import type { RoomInfo } from "@/lib/types";
 import { Composer } from "./composer";
-import { ArrowLeftIcon, LockIcon } from "./icons";
+import { ArrowLeftIcon, InfoIcon, LockIcon } from "./icons";
 import { ItemList } from "./item-list";
+import { Modal } from "./modal";
 import { RoomInfoCard } from "./room-info-card";
+import { ScrollToTop } from "./scroll-to-top";
 import { ThemeToggle } from "./theme-toggle";
 import { btnIcon } from "./ui";
 
 export function RoomView({ state, room }: { state: ShareState; room: RoomInfo }) {
+  // Small screens: room info lives behind the header's (i) button instead of
+  // at the bottom of a long list of items.
+  const [infoOpen, setInfoOpen] = useState(false);
+
   return (
     <div className="flex flex-1 flex-col">
       <header className="sticky top-0 z-10 border-b border-line bg-paper/80 backdrop-blur-md">
@@ -23,6 +31,16 @@ export function RoomView({ state, room }: { state: ShareState; room: RoomInfo })
               <LockIcon className="size-4 shrink-0 text-muted" />
             )}
           </h1>
+          <button
+            type="button"
+            onClick={() => setInfoOpen(true)}
+            aria-label="Room Info"
+            title="Room Info"
+            aria-haspopup="dialog"
+            className={`${btnIcon} lg:hidden`}
+          >
+            <InfoIcon className="size-5" />
+          </button>
           <ThemeToggle />
         </div>
       </header>
@@ -44,10 +62,16 @@ export function RoomView({ state, room }: { state: ShareState; room: RoomInfo })
             onDownload={state.downloadItem}
           />
         </main>
-        <aside className="lg:sticky lg:top-24">
+        <aside className="hidden lg:sticky lg:top-24 lg:block">
           <RoomInfoCard room={room} origin={state.origin} />
         </aside>
       </div>
+      <ScrollToTop />
+      {infoOpen && (
+        <Modal title={room.name} onClose={() => setInfoOpen(false)}>
+          <RoomInfoCard room={room} origin={state.origin} bare />
+        </Modal>
+      )}
     </div>
   );
 }

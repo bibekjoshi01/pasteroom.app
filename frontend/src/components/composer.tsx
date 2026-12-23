@@ -70,13 +70,6 @@ export function Composer({ onShareText, onShareFiles }: Props) {
         rows={4}
         placeholder="Paste or type anything to share…"
         onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          // Enter shares (fast path); Shift+Enter inserts a new line.
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void submit();
-          }
-        }}
         onPaste={(e) => {
           // Pasting a screenshot or copied file shares it directly.
           if (e.clipboardData.files.length > 0) {
@@ -101,11 +94,9 @@ export function Composer({ onShareText, onShareFiles }: Props) {
             Uploading {uploading}…
           </p>
         ) : (
-        <p className="hidden flex-1 text-xs text-muted sm:block">
-          <kbd className="font-sans font-semibold text-ink">Enter</kbd> to share ·{" "}
-          <kbd className="font-sans font-semibold text-ink">Shift+Enter</kbd> new line · drop files here (up to{" "}
-          {formatBytes(MAX_FILE_BYTES)})
-        </p>
+          <p className="hidden flex-1 text-xs text-muted sm:block">
+            Or drop files here (up to {formatBytes(MAX_FILE_BYTES)})
+          </p>
         )}
         {uploading === null && <span className="flex-1 sm:hidden" />}
         <button type="button" onClick={() => void submit()} disabled={!text.trim() || sending} className={btnPrimary}>

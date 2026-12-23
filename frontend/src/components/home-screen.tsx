@@ -4,7 +4,7 @@ import { useState, type ComponentType } from "react";
 
 import type { ShareState } from "@/hooks/use-share-state";
 import { CreateRoomDialog } from "./create-room-dialog";
-import { EnterIcon, PlusIcon } from "./icons";
+import { ArrowRightIcon, EnterIcon, PlusIcon } from "./icons";
 import { JoinRoomDialog } from "./join-room-dialog";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
@@ -34,23 +34,34 @@ function ActionTile({
     <button
       type="button"
       onClick={onClick}
-      className={`flex flex-col items-start gap-2 rounded-2xl p-5 text-left transition duration-150 active:scale-[0.98] sm:p-6 ${
+      className={`group flex items-center gap-4 rounded-2xl p-5 text-left transition duration-150 active:scale-[0.98] sm:p-6 ${
         accent
           ? "bg-accent text-accent-ink shadow-lg shadow-accent/25 hover:brightness-110"
           : "border border-line bg-surface hover:border-ink/25 hover:bg-ink/[0.03]"
       }`}
     >
-      <span className="flex items-center gap-3">
-        <span
-          className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${
-            accent ? "bg-accent-ink/15" : "border border-line bg-paper"
-          }`}
-        >
-          <Icon className="size-5" />
+      <span className="flex min-w-0 flex-1 flex-col items-start gap-2">
+        <span className="flex items-center gap-3">
+          <span
+            className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${
+              accent ? "bg-accent-ink/15" : "border border-line bg-paper"
+            }`}
+          >
+            <Icon className="size-5" />
+          </span>
+          <span className="font-display text-xl font-bold tracking-tight sm:text-2xl">{title}</span>
         </span>
-        <span className="font-display text-xl font-bold tracking-tight sm:text-2xl">{title}</span>
+        <span className={`text-sm ${accent ? "text-accent-ink/80" : "text-muted"}`}>{text}</span>
       </span>
-      <span className={`text-sm ${accent ? "text-accent-ink/80" : "text-muted"}`}>{text}</span>
+      {/* The arrow says "this goes somewhere"; it nudges forward on hover. */}
+      <span
+        aria-hidden="true"
+        className={`flex size-11 shrink-0 items-center justify-center rounded-full transition-transform duration-200 group-hover:translate-x-1 ${
+          accent ? "bg-accent-ink text-accent" : "bg-ink text-paper"
+        }`}
+      >
+        <ArrowRightIcon className="size-5" />
+      </span>
     </button>
   );
 }
@@ -103,7 +114,7 @@ export function HomeScreen({ roomExpiryMs, linkedCode, notice, dismissNotice, cr
             accent
             icon={PlusIcon}
             title="Create a Room"
-            text="Get a code to share with your other devices or classmates."
+            text="Get a code to share with your devices or classmates."
             onClick={() => setDialog("create")}
           />
           <ActionTile

@@ -68,6 +68,12 @@ export const GlobeIcon = (p: P) => (
     <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
   </Icon>
 );
+export const InfoIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5M12 8h.01" />
+  </Icon>
+);
 export const ClockIcon = (p: P) => (
   <Icon {...p}>
     <circle cx="12" cy="12" r="9" />
@@ -87,6 +93,11 @@ export const EnterIcon = (p: P) => (
 export const ArrowRightIcon = (p: P) => (
   <Icon {...p}>
     <path d="M5 12h14m0 0l-6-6m6 6l-6 6" />
+  </Icon>
+);
+export const ArrowUpIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M12 19V5m0 0l-6 6m6-6l6 6" />
   </Icon>
 );
 export const ArrowLeftIcon = (p: P) => (
