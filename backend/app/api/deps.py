@@ -30,7 +30,7 @@ health_limiter = make_limiter("health", _settings.rate_limit_health_per_minute, 
 ALL_LIMITERS = (create_room_limiter, join_limiter, items_limiter, lookup_limiter, stream_limiter, health_limiter)
 
 # Docker's own health check calls the API from inside its container. Visitors
-# can't appear as loopback: Caddy drops any X-Forwarded-For they send.
+# can't appear as loopback: nginx replaces any X-Forwarded-For they send.
 _LOOPBACK = frozenset({"127.0.0.1", "::1"})
 
 ROOM_GONE = "This room doesn't exist or has expired."

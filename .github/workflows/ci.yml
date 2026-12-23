@@ -146,8 +146,20 @@ jobs:
       - name: Check the Compose file
         working-directory: deploy
         env:
-          SITE_ADDRESS: pasteroom.app
           SITE_URL: https://pasteroom.app
           POSTGRES_PASSWORD: ci-not-a-secret
           REDIS_PASSWORD: ci-not-a-secret
         run: docker compose -f compose.yaml config --quiet
+
+      # nginx -t on both sites, as on the server (nginx 1.24, Ubuntu 24.04), with
+      # a throwaway certificate where certbot puts the real one.
+      - name: Check the nginx config
+        run: |
+          live=/tmp/letsencrypt/live/pasteroom.tabflux.com
+          mkdir -p "$live"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -keyout "$live/privkey.pem" -out "$live/fullchain.pem" 2>/dev/null
+          docker run --rm \
+            -v "$PWD/deploy/nginx:/etc/nginx/conf.d:ro" \
+            -v /tmp/letsencrypt:/etc/letsencrypt:ro \
+            nginx:1.24-alpine nginx -t
