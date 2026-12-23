@@ -6,3 +6,4 @@ sqlalchemy[asyncio]==2.1.10
 asyncpg==0.32.0
 alembic==1.20.1
 python-multipart==0.0.37  # file uploads (multipart/form-data)
+redis==8.2.1  # production: shared rate limits and live-update fan-out

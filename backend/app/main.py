@@ -18,6 +18,8 @@ from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.middleware import BodySizeLimitMiddleware, ResponseHeadersMiddleware
 from app.db.session import SessionLocal, engine
+from app.core.redis import close_redis, get_redis, redis_enabled
+from app.realtime import MemoryBus, RedisBus, RoomEvents, set_hub
 from app.services.cleanup import run_cleanup_forever
 from app.storage import get_storage
 
@@ -39,16 +41,33 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     # Fail at startup, not on the first upload, if the storage folder is unusable.
     get_storage().ensure_writable()
+    # Production shares events through Redis; development delivers in-process.
+    bus = RedisBus(get_redis) if redis_enabled() else MemoryBus()
+    log.info("Realtime and rate limits: %s", "Redis" if redis_enabled() else "in memory (development)")
+    hub = RoomEvents(
+        bus,
+        SessionLocal,
+        max_streams=settings.realtime_max_streams,
+        max_streams_per_client=settings.realtime_max_streams_per_client,
+        max_streams_per_member=settings.realtime_max_streams_per_member,
+    )
+    await hub.start()
+    set_hub(hub)
     cleanup = None
     if settings.cleanup_interval_seconds > 0:
         cleanup = asyncio.create_task(
             run_cleanup_forever(SessionLocal, get_storage(), settings.cleanup_interval_seconds)
         )
     yield
+    # Uvicorn first waits (up to --timeout-graceful-shutdown) for open requests,
+    # event streams included, then cancels them; clients reconnect elsewhere.
+    set_hub(None)
+    await hub.stop()
     if cleanup is not None:
         cleanup.cancel()
         with suppress(asyncio.CancelledError):
             await cleanup
+    await close_redis()
     await engine.dispose()
 
 

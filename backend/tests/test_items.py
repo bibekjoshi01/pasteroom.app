@@ -1,9 +1,10 @@
 from collections.abc import Callable
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from tests.conftest import HOUR, auth, run, test_engine
+from tests.conftest import HOUR, TestSession, auth, run, test_engine
 from app.services.cleanup import purge_expired
 from app.storage import LocalStorage
 
@@ -217,3 +218,49 @@ def item_room_id(session: dict):
             return (await conn.execute(text("SELECT id FROM rooms WHERE code = :c"), {"c": session["room"]["code"]})).scalar_one()
 
     return run(fetch())
+
+
+def test_delete_is_permanent_row_and_file(client: TestClient, make_room: Callable[..., dict], storage: LocalStorage) -> None:
+    session = make_room()
+    code = session["room"]["code"]
+    item = upload(client, session, data=b"secret contents").json()
+    path = storage.path_for(item_room_id(session), item["id"])
+    assert path.read_bytes() == b"secret contents"
+
+    assert client.delete(f"/api/v1/rooms/{code}/items/{item['id']}", headers=auth(session)).status_code == 204
+
+    async def rows() -> int:
+        async with test_engine.connect() as conn:
+            return (await conn.execute(text("SELECT count(*) FROM items"))).scalar_one()
+
+    assert run(rows()) == 0  # no soft-delete flag: the row is gone
+    assert not path.exists()  # and so is the file
+    assert client.get(f"/api/v1/rooms/{code}/items/{item['id']}/file", headers=auth(session)).status_code == 404
+
+
+def test_file_that_cannot_be_unlinked_is_swept_later(
+    client: TestClient, make_room: Callable[..., dict], storage: LocalStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services.cleanup import purge_orphan_files
+
+    session = make_room()
+    kept = upload(client, session, name="kept.txt").json()
+    doomed = upload(client, session, name="doomed.txt").json()
+    room_id = item_room_id(session)
+
+    async def failing_delete(*_args) -> None:
+        raise PermissionError("disk said no")
+
+    with monkeypatch.context() as m:
+        m.setattr(storage, "delete", failing_delete)
+        response = client.delete(f"/api/v1/rooms/{session['room']['code']}/items/{doomed['id']}", headers=auth(session))
+    assert response.status_code == 204  # deleted for everyone; the file is cleanup's job now
+    assert storage.path_for(room_id, doomed["id"]).exists()
+
+    async def sweep() -> int:
+        async with TestSession() as db:
+            return await purge_orphan_files(db, storage, min_age=0)
+
+    assert run(sweep()) == 1
+    assert not storage.path_for(room_id, doomed["id"]).exists()
+    assert storage.path_for(room_id, kept["id"]).exists()  # files with an item are never touched

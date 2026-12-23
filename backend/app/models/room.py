@@ -28,6 +28,10 @@ class Room(Base):
         back_populates="room", cascade="all, delete-orphan", passive_deletes=True
     )
 
+    members: Mapped[list["RoomMember"]] = relationship(  # noqa: F821
+        back_populates="room", cascade="all, delete-orphan", passive_deletes=True
+    )
+
     @property
     def is_protected(self) -> bool:
         return self.password_hash is not None

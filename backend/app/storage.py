@@ -5,6 +5,7 @@ To run several servers, swap in an object-storage class (S3, R2, MinIO) with
 the same methods; nothing else needs to change.
 """
 
+import contextlib
 import shutil
 import time
 import uuid
@@ -55,6 +56,27 @@ class LocalStorage:
                 continue  # not one of ours
             if entry.is_dir() and entry.stat().st_mtime < cutoff:
                 found.append(room_id)
+        return found
+
+    def files_older_than(self, seconds: float) -> list[tuple[uuid.UUID, uuid.UUID]]:
+        """(room id, item id) of stored files that haven't changed for a while."""
+        cutoff = time.time() - seconds
+        found = []
+        for room_dir in self.root.iterdir():
+            try:
+                room_id = uuid.UUID(room_dir.name)
+            except ValueError:
+                continue
+            if not room_dir.is_dir():
+                continue
+            for entry in room_dir.iterdir():
+                try:
+                    item_id = uuid.UUID(entry.name)
+                except ValueError:
+                    continue
+                with contextlib.suppress(FileNotFoundError):
+                    if entry.is_file() and entry.stat().st_mtime < cutoff:
+                        found.append((room_id, item_id))
         return found
 
     def path_for(self, room_id: uuid.UUID, item_id: uuid.UUID) -> Path:

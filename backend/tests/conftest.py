@@ -10,6 +10,12 @@ from pathlib import Path
 # Settings are read once at import, so configure them before importing the app.
 os.environ["CLEANUP_INTERVAL_SECONDS"] = "0"  # tests run cleanup explicitly
 os.environ["RATE_LIMIT_ENABLED"] = "true"  # tests check the limits, whatever .env says
+TEST_DATABASE_URL = os.environ.get(
+    "TEST_DATABASE_URL",
+    "postgresql+asyncpg://localshare:localshare@localhost:5432/localshare_test",
+)
+# The whole app (its engine, and the realtime listener) uses the test database.
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -20,14 +26,11 @@ from sqlalchemy.pool import NullPool  # noqa: E402
 from app import models  # noqa: E402,F401  (registers tables)
 from app.api import deps  # noqa: E402
 from app.db.base import Base  # noqa: E402
+from app.core.redis import close_redis  # noqa: E402
 from app.db.session import get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.storage import LocalStorage, get_storage  # noqa: E402
 
-TEST_DATABASE_URL = os.environ.get(
-    "TEST_DATABASE_URL",
-    "postgresql+asyncpg://localshare:localshare@localhost:5432/localshare_test",
-)
 
 # NullPool: no connection is reused across event loops (TestClient runs its own).
 test_engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
@@ -51,6 +54,14 @@ async def _truncate_tables() -> None:
         await conn.execute(text(f"TRUNCATE {names} CASCADE"))
 
 
+async def _reset_limiters() -> None:
+    for limiter in deps.ALL_LIMITERS:
+        await limiter.reset()
+    # Redis clients are tied to the event loop that made them; each test (and each
+    # run()) uses its own loop, so start the next one with a fresh client.
+    await close_redis()
+
+
 def run(coro):
     """Run async code (direct database access) from a sync test."""
     return asyncio.run(coro)
@@ -63,8 +74,7 @@ def _schema() -> None:
 
 @pytest.fixture(autouse=True)
 def _clean_state() -> Iterator[None]:
-    for limiter in deps.ALL_LIMITERS:
-        limiter.reset()
+    run(_reset_limiters())
     yield
     run(_truncate_tables())
 

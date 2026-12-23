@@ -25,18 +25,34 @@ localshare/
 ```
 Browser ──HTTPS──► Next.js (static UI)
    │
-   └──────HTTPS──► FastAPI ──► PostgreSQL (rooms, item metadata)
-                      └──────► disk: STORAGE_DIR (file contents)
+   └──────HTTPS──► FastAPI ──► PostgreSQL (rooms, members, item metadata)
+                      ├──────► disk: STORAGE_DIR (file contents)
+                      └──────► Redis (production: rate limits, live-update fan-out)
 ```
 
-- Creating or joining a room returns a signed **access token**; every room request
-  sends it as `Authorization: Bearer <token>`. No cookies, no server-side sessions.
-- The token also carries a random **member id** for that device and whether it
-  created the room. Items record their author's member id, so anyone can delete
-  their own items and the room's creator can delete any; the server enforces this
-  (403 otherwise). Closing the tab forgets the identity: joining again gives a new one.
-- Devices stay in sync by fetching the room's items every 3 seconds while the
-  tab is visible. (Planned: WebSocket push.)
+- Creating or joining a room adds a **member** (a row in `room_members`) and returns
+  a random **access token**; every room request sends it as
+  `Authorization: Bearer <token>`. The database stores only the token's SHA-256
+  hash, so neither a database leak nor a leaked `SECRET_KEY` gives anyone access.
+- Each member has an id and knows whether it created the room. Items record their
+  author's member id, so anyone can delete their own items and the room's creator
+  can delete any; the server enforces this (403 otherwise).
+- The browser remembers its token per room until the room expires, so closing the
+  tab keeps your identity. **Leave Room** revokes the token on the server; joining
+  again gives a new member.
+- Devices stay in sync over **one live stream per open room** (Server-Sent Events,
+  `GET /rooms/{code}/events`). It starts with a snapshot of the room, then pushes
+  each new or deleted item as it happens, typically within ~50 ms. Sharing and
+  deleting are ordinary POST/DELETE requests.
+- Changes are announced right after their transaction commits (never for a
+  rollback). In production the announcement goes through **Redis pub/sub**, so
+  every API process on every server hears it and forwards it to the browsers
+  connected to it. In development it's delivered in-process, no Redis needed.
+  Open streams hold no database connection.
+- Clients reconnect on their own (backoff 1–15 s), and every reconnect starts with
+  a fresh snapshot, so nothing is missed. A stream that goes quiet for 35 s (the
+  server pings every 15 s) counts as dead. If streams keep failing, the client
+  also refreshes with plain requests while retrying.
 
 ### API
 
@@ -45,6 +61,8 @@ Browser ──HTTPS──► Next.js (static UI)
 | `POST` | `/api/v1/rooms` | Create a room → room + token |
 | `GET` | `/api/v1/rooms/{code}` | Public details (name, is it protected?) |
 | `POST` | `/api/v1/rooms/{code}/join` | Password (if any) → token |
+| `POST` | `/api/v1/rooms/{code}/leave` | Revoke your token 🔒 |
+| `GET` | `/api/v1/rooms/{code}/events` | Live updates (Server-Sent Events): `snapshot`, `item.created`, `item.deleted`, `member.revoked`, `room.gone` 🔒 |
 | `GET` | `/api/v1/rooms/{code}/items` | List items, newest first 🔒 |
 | `POST` | `/api/v1/rooms/{code}/items/text` | Share text 🔒 |
 | `POST` | `/api/v1/rooms/{code}/items/file` | Upload a file (multipart) 🔒 |
@@ -118,6 +136,7 @@ Set these environment variables (see `backend/.env.example` for all of them):
 | `ENVIRONMENT` | `production` |
 | `DATABASE_URL` | `postgresql+asyncpg://user:pass@db-host:5432/pasteroom` |
 | `SECRET_KEY` | output of `python -c 'import secrets; print(secrets.token_urlsafe(48))'` |
+| `REDIS_URL` | `redis://:password@redis-host:6379/0` (use `rediss://` for TLS) |
 | `CORS_ORIGINS` | `https://pasteroom.app` |
 | `STORAGE_DIR` | `/var/lib/pasteroom/uploads` (persistent disk) |
 
@@ -139,9 +158,47 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 \
 `--proxy-headers` matters: rate limits are per client IP, and without it every
 request appears to come from Nginx.
 
-Use **one** process for now: rate-limit counters live in memory, and uploads
-are stored on this server's disk. (Cleanup is already safe with several
-processes: a database lock lets only one run it at a time.)
+Live updates are long-lived responses. In Nginx, don't buffer them and let them
+stay open longer than the 15-second keep-alive pings:
+
+```nginx
+location /api/ {
+    proxy_pass http://127.0.0.1:8000;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;          # the API also sends X-Accel-Buffering: no
+    proxy_read_timeout 1h;
+    client_max_body_size 101m;
+}
+```
+
+Each stream ends after 15 minutes and the client reconnects at once, so
+connections spread out across servers after scaling or a deploy. On shutdown,
+uvicorn waits up to `--timeout-graceful-shutdown` for open requests (streams
+included) and then closes them; browsers reconnect to the new process.
+`/ready` returns 503 if the realtime listener isn't connected.
+
+**Redis is required outside development** (`REDIS_URL`; the app refuses to start
+without it). It holds the rate-limit counters, shared by every process and kept
+across restarts, and carries live updates between processes. Everything in it
+is short-lived: rooms and items live in Postgres. If Redis goes down:
+
+- rate limits fall back to each process's own counts (still on, just per
+  process), and a warning is logged;
+- live streams close and can't reopen until it's back; browsers keep their
+  rooms up to date with plain requests meanwhile, then resync;
+- `/ready` returns 503, so a load balancer can route around the instance.
+
+Any Redis 6+ works (a small managed instance is plenty). Keys start with
+`pasteroom:` and connections are named `pasteroom`, so a shared Redis stays tidy.
+
+With Redis you can run **several processes** on one server, e.g. `--workers 4`.
+Several *servers* also need shared file storage, since uploads are on this
+server's disk (swap `LocalStorage` for an S3-compatible store). Cleanup is
+already safe with several processes: a database lock lets only one run it at a time.
 
 Run it under systemd so it starts on boot and restarts on failure:
 
@@ -149,7 +206,7 @@ Run it under systemd so it starts on boot and restarts on failure:
 # /etc/systemd/system/pasteroom-api.service
 [Unit]
 Description=PasteRoom API
-After=network-online.target postgresql.service
+After=network-online.target postgresql.service redis-server.service
 
 [Service]
 User=pasteroom

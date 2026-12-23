@@ -1,6 +1,7 @@
+import logging
 import uuid
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 import anyio
 from fastapi import UploadFile
@@ -12,11 +13,26 @@ from app.core.text import clean_file_name
 from app.core.time import utcnow
 from app.models.item import Item
 from app.models.room import Room
+from app.realtime import announce
 from app.schemas.item import FileInfo, ItemOut, TextItemCreate
 from app.storage import FileTooLarge, LocalStorage
 
-if TYPE_CHECKING:
-    from app.api.deps import Member
+
+class Viewer(Protocol):
+    """Whoever an item is shown to: a request's member, or an open event stream."""
+
+    @property
+    def id(self) -> str: ...
+    @property
+    def is_owner(self) -> bool: ...
+
+
+class Member(Viewer, Protocol):
+    @property
+    def room(self) -> Room: ...
+
+
+log = logging.getLogger("app.items")
 
 
 class RoomGone(Exception):
@@ -33,8 +49,10 @@ class OutOfSpace(Exception):
     """The server's disk is nearly full."""
 
 
-async def _commit_new(db: AsyncSession) -> None:
+async def _commit_new(db: AsyncSession, item: Item) -> None:
+    """Insert the item and announce it; the event goes out only if the insert commits."""
     try:
+        announce(db, item.room_id, "item.created", item.id)  # sent only if the commit succeeds
         await db.commit()
     except IntegrityError as e:
         # The only foreign key is room_id: the room vanished under us.
@@ -59,12 +77,12 @@ async def room_bytes_used(db: AsyncSession, room: Room) -> int:
     return int(used or 0)
 
 
-def can_delete(item: Item, member: "Member") -> bool:
+def can_delete(item: Item, member: Viewer) -> bool:
     """Your own items, or anything if you created the room."""
     return member.is_owner or (item.author_id is not None and item.author_id == member.id)
 
 
-def to_out(item: Item, member: "Member") -> ItemOut:
+def to_out(item: Item, member: Viewer) -> ItemOut:
     return ItemOut(
         id=item.id,
         kind=item.kind,  # type: ignore[arg-type]
@@ -87,7 +105,7 @@ def item_expiry(room: Room, expires_in: int) -> datetime:
     return min(utcnow() + timedelta(seconds=expires_in), room.expires_at)
 
 
-async def list_items(db: AsyncSession, member: "Member") -> list[ItemOut]:
+async def list_items(db: AsyncSession, member: Member) -> list[ItemOut]:
     rows = await db.scalars(
         select(Item)
         .where(Item.room_id == member.room.id, Item.expires_at > utcnow())
@@ -103,10 +121,11 @@ async def get_item(db: AsyncSession, room: Room, item_id: uuid.UUID) -> Item | N
     return item
 
 
-async def add_text(db: AsyncSession, member: "Member", data: TextItemCreate, max_items: int) -> ItemOut:
+async def add_text(db: AsyncSession, member: Member, data: TextItemCreate, max_items: int) -> ItemOut:
     room = member.room
     await check_room_capacity(db, room, max_items)
     item = Item(
+        id=uuid.uuid4(),
         room_id=room.id,
         kind="text",
         sender=data.sender,
@@ -116,14 +135,14 @@ async def add_text(db: AsyncSession, member: "Member", data: TextItemCreate, max
         expires_at=item_expiry(room, data.expires_in),
     )
     db.add(item)
-    await _commit_new(db)
+    await _commit_new(db, item)
     return to_out(item, member)
 
 
 async def add_file(
     db: AsyncSession,
     storage: LocalStorage,
-    member: "Member",
+    member: Member,
     upload: UploadFile,
     sender: str,
     expires_in: int,
@@ -167,7 +186,7 @@ async def add_file(
     )
     db.add(item)
     try:
-        await _commit_new(db)
+        await _commit_new(db, item)
     except BaseException:
         await storage.delete(room.id, item_id)
         raise
@@ -177,6 +196,12 @@ async def add_file(
 async def delete_item(db: AsyncSession, storage: LocalStorage, item: Item) -> None:
     room_id, item_id, is_file = item.room_id, item.id, item.kind == "file"
     await db.delete(item)
+    announce(db, room_id, "item.deleted", item_id)
     await db.commit()
     if is_file:
-        await storage.delete(room_id, item_id)
+        # The row is gone, so the item is gone for everyone. If the file can't be
+        # removed right now, cleanup's orphan sweep removes it later.
+        try:
+            await storage.delete(room_id, item_id)
+        except OSError:
+            log.warning("Couldn't delete file %s/%s; cleanup will retry", room_id, item_id, exc_info=True)

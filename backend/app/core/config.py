@@ -35,7 +35,8 @@ class Settings(BaseSettings):
     db_connect_timeout_seconds: float = 10
     db_command_timeout_seconds: float = 30
 
-    # Signs room access tokens. Anyone who knows it can forge access to any room.
+    # For signing server-issued values. Room tokens no longer use it (they are random
+    # and checked against room_members), but it stays required so anything signed later is safe.
     secret_key: str = INSECURE_DEV_SECRET
 
     # NoDecode lets us accept a plain comma-separated string instead of JSON.
@@ -55,6 +56,22 @@ class Settings(BaseSettings):
 
     # Abuse limits, per client IP address. Turn off only for local development:
     # repeated testing from one machine hits them quickly.
+    # Redis: shared rate limits and live-update fan-out across processes and servers.
+    # Required outside development; in development, leave unset to use in-memory versions.
+    redis_url: str | None = None
+    redis_max_connections: int = 50
+
+    # Real-time streams (Server-Sent Events), per API process.
+    realtime_max_streams: int = 10_000
+    # A whole classroom often shares one public IP, so this is generous.
+    realtime_max_streams_per_client: int = 200
+    realtime_max_streams_per_member: int = 10  # tabs of one browser in one room
+    # Streams end after this long and the client reconnects at once: spreads
+    # long-lived connections across servers after scaling or a deploy.
+    realtime_stream_max_seconds: int = 900
+    realtime_heartbeat_seconds: int = 15  # keep well under 35 s: the browser treats that much silence as dead
+    rate_limit_stream_per_minute: int = 60
+
     rate_limit_enabled: bool = True
     rate_limit_create_room_per_hour: int = 30
     rate_limit_join_per_5_minutes: int = 30
@@ -83,6 +100,11 @@ class Settings(BaseSettings):
             raise ValueError("RATE_LIMIT_ENABLED=false is only allowed in development.")
         if self.environment != "development" and self.debug:
             raise ValueError("DEBUG=true is only allowed in development: it exposes tracebacks.")
+        if self.environment != "development" and not self.redis_url:
+            raise ValueError(
+                "REDIS_URL is required outside development: rate limits and live updates must be "
+                "shared by every API process (e.g. redis://localhost:6379/0)."
+            )
         return self
 
 

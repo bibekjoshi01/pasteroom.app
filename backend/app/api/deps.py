@@ -1,30 +1,32 @@
 """Shared request dependencies."""
 
-from typing import Annotated
-
 from dataclasses import dataclass
+from datetime import timedelta
+from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.rate_limit import RateLimiter, client_ip
-from app.core.security import read_room_token
+from app.core.rate_limit import RateLimiter, client_ip, make_limiter
 from app.db.session import get_db
 from app.models.room import Room
 from app.schemas.room import normalize_code
-from app.services.rooms import get_live_room
+from app.core.time import utcnow
+from app.services.rooms import get_live_room, get_member
 from app.storage import LocalStorage, get_storage
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 Storage = Annotated[LocalStorage, Depends(get_storage)]
 
 _settings = get_settings()
-create_room_limiter = RateLimiter(_settings.rate_limit_create_room_per_hour, 3600)
-join_limiter = RateLimiter(_settings.rate_limit_join_per_5_minutes, 300)
-items_limiter = RateLimiter(_settings.rate_limit_items_per_minute, 60)
-lookup_limiter = RateLimiter(_settings.rate_limit_lookup_per_minute, 60)
-ALL_LIMITERS = (create_room_limiter, join_limiter, items_limiter, lookup_limiter)
+create_room_limiter = make_limiter("create", _settings.rate_limit_create_room_per_hour, 3600)
+join_limiter = make_limiter("join", _settings.rate_limit_join_per_5_minutes, 300)
+items_limiter = make_limiter("items", _settings.rate_limit_items_per_minute, 60)
+lookup_limiter = make_limiter("lookup", _settings.rate_limit_lookup_per_minute, 60)
+# Opening event streams: normal clients connect once and reconnect now and then.
+stream_limiter = make_limiter("stream", _settings.rate_limit_stream_per_minute, 60)
+ALL_LIMITERS = (create_room_limiter, join_limiter, items_limiter, lookup_limiter, stream_limiter)
 
 ROOM_GONE = "This room doesn't exist or has expired."
 
@@ -32,7 +34,7 @@ ROOM_GONE = "This room doesn't exist or has expired."
 def limit(limiter: RateLimiter):
     async def dependency(request: Request) -> None:
         if _settings.rate_limit_enabled:
-            limiter.check(client_ip(request))
+            await limiter.check(client_ip(request))
 
     return Depends(dependency)
 
@@ -53,20 +55,30 @@ class Member:
     is_owner: bool
 
 
+# Writing last_seen_at on every 3-second poll would turn reads into constant writes.
+LAST_SEEN_RESOLUTION = timedelta(minutes=1)
+
+
 async def room_member(
     room: Annotated[Room, Depends(room_by_code)],
+    db: DbSession,
     authorization: Annotated[str | None, Header()] = None,
 ) -> Member:
-    """Requires a valid token for the room in the URL."""
+    """Requires an active (not revoked) member token for the room in the URL."""
     token = (authorization or "").removeprefix("Bearer ").strip()
-    granted = read_room_token(token) if token else None
-    if granted is None or granted.room_id != room.id:
+    # Tokens are 43 characters; refuse oversized input before hashing it.
+    member = await get_member(db, room, token) if token and len(token) <= 128 else None
+    if member is None:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
             "Join this room first.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return Member(room=room, id=granted.member_id, is_owner=granted.is_owner)
+    now = utcnow()
+    if now - member.last_seen_at >= LAST_SEEN_RESOLUTION:
+        member.last_seen_at = now
+        await db.commit()
+    return Member(room=room, id=member.id, is_owner=member.is_owner)
 
 
 RoomFromCode = Annotated[Room, Depends(room_by_code)]

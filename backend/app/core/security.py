@@ -4,22 +4,16 @@ Passwords: scrypt, a deliberately slow, memory-hard hash. We store only the hash
 and a random salt, never the password, so a database leak doesn't reveal them.
 
 Tokens: after someone creates or joins a room (with the password, if it has
-one) they get a token proving it. It also carries a random member id for that
-device and whether it created the room, which decides what it may delete.
-It's signed with SECRET_KEY using HMAC, so the server can verify it without
-storing sessions, and nobody can forge or alter one (e.g. to claim ownership).
+one) they get a random token. It means nothing by itself: the server looks up
+its hash in room_members to learn the room, the member and whether it's the
+owner. So there is no key that could mint tokens if it leaked, and a token can
+be revoked (Leave Room) by marking its member row.
 """
 
 import base64
 import hashlib
 import hmac
-import json
 import secrets
-import time
-import uuid
-from dataclasses import dataclass
-
-from app.core.config import get_settings
 
 _SCRYPT_N, _SCRYPT_R, _SCRYPT_P = 2**14, 8, 1
 
@@ -52,39 +46,15 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(candidate, _unb64(digest))
 
 
-def _sign(payload: str) -> str:
-    key = get_settings().secret_key.encode()
-    return _b64(hmac.new(key, payload.encode(), hashlib.sha256).digest())
-
-
-@dataclass(frozen=True)
-class RoomPass:
-    """What a valid token proves: access to a room, as a given member."""
-
-    room_id: uuid.UUID
-    member_id: str
-    is_owner: bool
-
-
 def new_member_id() -> str:
     return secrets.token_hex(16)
 
 
-def create_room_token(room_id: uuid.UUID, expires_at_ts: float, member_id: str, is_owner: bool) -> str:
-    claims = {"r": str(room_id), "e": int(expires_at_ts), "m": member_id, "o": is_owner}
-    payload = _b64(json.dumps(claims).encode())
-    return f"{payload}.{_sign(payload)}"
+def new_room_token() -> str:
+    """256 random bits, URL-safe. Unguessable, so no slow hash is needed to store it."""
+    return secrets.token_urlsafe(32)
 
 
-def read_room_token(token: str) -> RoomPass | None:
-    """What the token grants, or None if it's invalid or expired."""
-    try:
-        payload, signature = token.split(".")
-        if not hmac.compare_digest(signature, _sign(payload)):
-            return None
-        data = json.loads(_unb64(payload))
-        if data["e"] < time.time():
-            return None
-        return RoomPass(uuid.UUID(data["r"]), str(data["m"]), data["o"] is True)
-    except (ValueError, KeyError, TypeError, AttributeError):
-        return None
+def hash_token(token: str) -> str:
+    """What the database keeps instead of the token itself."""
+    return hashlib.sha256(token.encode()).hexdigest()

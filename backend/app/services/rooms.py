@@ -1,6 +1,7 @@
 """Room business logic. Routes stay thin and call into here."""
 
 import secrets
+import uuid
 from datetime import timedelta
 
 import anyio
@@ -10,9 +11,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.limits import GENERATED_CODE_ALPHABET, GENERATED_CODE_LENGTH
-from app.core.security import create_room_token, hash_password, new_member_id, verify_password
+from app.core.security import hash_password, hash_token, new_member_id, new_room_token, verify_password
 from app.core.time import utcnow
+from app.models.member import RoomMember
 from app.models.room import Room
+from app.realtime import announce
 from app.schemas.room import RoomCreate, RoomPublic, RoomSession
 from app.storage import LocalStorage
 
@@ -30,13 +33,32 @@ def generate_code() -> str:
     return "".join(secrets.choice(GENERATED_CODE_ALPHABET) for _ in range(GENERATED_CODE_LENGTH))
 
 
-def session_for(room: Room, *, is_owner: bool) -> RoomSession:
-    """A fresh member identity for one device: the room's creator, or someone joining."""
-    return RoomSession(
-        room=RoomPublic.model_validate(room),
-        token=create_room_token(room.id, room.expires_at.timestamp(), new_member_id(), is_owner),
-        is_owner=is_owner,
+def add_member(db: AsyncSession, room: Room, *, is_owner: bool) -> RoomSession:
+    """A fresh member identity for one device: the room's creator, or someone joining.
+    Staged in the session; the caller commits. Only the token's hash is stored."""
+    token = new_room_token()
+    db.add(RoomMember(id=new_member_id(), room_id=room.id, token_hash=hash_token(token), is_owner=is_owner))
+    return RoomSession(room=RoomPublic.model_validate(room), token=token, is_owner=is_owner)
+
+
+async def get_member(db: AsyncSession, room: Room, token: str) -> RoomMember | None:
+    """The active member this token belongs to, in this room."""
+    return await db.scalar(
+        select(RoomMember).where(
+            RoomMember.token_hash == hash_token(token),
+            RoomMember.room_id == room.id,
+            RoomMember.revoked_at.is_(None),
+        )
     )
+
+
+async def revoke_member(db: AsyncSession, member_id: str) -> None:
+    """Leave Room: the token stops working everywhere, at once."""
+    member = await db.get(RoomMember, member_id)
+    if member is not None and member.revoked_at is None:
+        member.revoked_at = utcnow()
+        announce(db, member.room_id, "member.revoked", member.id)  # ends its open streams
+        await db.commit()
 
 
 async def get_live_room(db: AsyncSession, code: str) -> Room | None:
@@ -52,6 +74,7 @@ async def _remove_expired_with_code(db: AsyncSession, storage: LocalStorage, cod
     stale = await db.scalar(select(Room).where(Room.code == code, Room.expires_at <= utcnow()))
     if stale is not None:
         await db.delete(stale)
+        announce(db, stale.id, "room.gone")
         await db.flush()
         await storage.delete_room(stale.id)
 
@@ -72,6 +95,7 @@ async def create_room(db: AsyncSession, storage: LocalStorage, data: RoomCreate)
         await _remove_expired_with_code(db, storage, code)
         now = utcnow()
         room = Room(
+            id=uuid.uuid4(),  # known now, so the owner can be added in the same transaction
             code=code,
             name=data.name,
             password_hash=password_hash,
@@ -79,6 +103,7 @@ async def create_room(db: AsyncSession, storage: LocalStorage, data: RoomCreate)
             expires_at=now + timedelta(seconds=data.expires_in),
         )
         db.add(room)
+        session = add_member(db, room, is_owner=True)
         try:
             # Rely on the UNIQUE constraint rather than "check, then insert":
             # two requests checking at the same moment would both see the code free.
@@ -86,14 +111,16 @@ async def create_room(db: AsyncSession, storage: LocalStorage, data: RoomCreate)
         except IntegrityError:
             await db.rollback()
             continue
-        return session_for(room, is_owner=True)
+        return session
 
     raise CodeTaken
 
 
-async def join_room(room: Room, password: str | None) -> RoomSession:
+async def join_room(db: AsyncSession, room: Room, password: str | None) -> RoomSession:
     if room.password_hash is not None and (
         password is None or not await anyio.to_thread.run_sync(verify_password, password, room.password_hash)
     ):
         raise WrongPassword
-    return session_for(room, is_owner=False)
+    session = add_member(db, room, is_owner=False)
+    await db.commit()
+    return session

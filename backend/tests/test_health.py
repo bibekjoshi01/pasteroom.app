@@ -18,7 +18,7 @@ def test_ready_checks_database_and_storage(client: TestClient) -> None:
     response = client.get("/ready")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "database": "ok", "storage": "ok"}
+    assert response.json() == {"status": "ready", "database": "ok", "storage": "ok", "realtime": "ok"}
 
 
 def test_ready_returns_503_when_database_is_down(client: TestClient) -> None:

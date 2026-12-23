@@ -12,7 +12,7 @@ from sqlalchemy import text
 from tests.conftest import HOUR, TestSession, auth, run, test_engine
 from app.core import rate_limit
 from app.core.config import Settings, get_settings
-from app.core.rate_limit import RateLimiter
+from app.core.rate_limit import MemoryRateLimiter
 from app.core.text import clean_file_name
 from app.main import app
 from app.services import items as item_service
@@ -151,10 +151,10 @@ def test_room_deleted_mid_request_is_404_not_500(
     session = make_room()
     real_commit = item_service._commit_new
 
-    async def delete_room_first(db) -> None:
+    async def delete_room_first(db, item) -> None:
         async with test_engine.begin() as conn:
             await conn.execute(text("DELETE FROM rooms"))
-        await real_commit(db)
+        await real_commit(db, item)  # the insert (and its event) must fail cleanly
 
     monkeypatch.setattr(item_service, "_commit_new", delete_room_first)
     response = share_text(client, session)
@@ -218,13 +218,13 @@ def test_room_lookups_are_rate_limited(client: TestClient, make_room: Callable[.
 def test_rate_limiter_forgets_idle_clients(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = [1000.0]
     monkeypatch.setattr(rate_limit.time, "monotonic", lambda: clock[0])
-    limiter = RateLimiter(limit=5, window_seconds=10)
+    limiter = MemoryRateLimiter(limit=5, window_seconds=10)
     for i in range(1000):
-        limiter.check(f"10.0.{i // 256}.{i % 256}")
+        limiter.hit(f"10.0.{i // 256}.{i % 256}")
     assert len(limiter) == 1000
 
     clock[0] += 120  # all of them went quiet
-    limiter.check("10.9.9.9")
+    limiter.hit("10.9.9.9")
     assert len(limiter) == 1
 
 

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.realtime import StreamsUnavailable, get_hub
 from app.storage import LocalStorage, StorageUnavailable, get_storage
 
 router = APIRouter(tags=["health"])
@@ -25,6 +26,7 @@ class ReadyResponse(BaseModel):
     status: Literal["ready"]
     database: Literal["ok"]
     storage: Literal["ok"]
+    realtime: Literal["ok"]
 
 
 @router.get("/robots.txt", response_class=PlainTextResponse, include_in_schema=False)
@@ -45,8 +47,8 @@ async def ready(
     db: Annotated[AsyncSession, Depends(get_db)],
     storage: Annotated[LocalStorage, Depends(get_storage)],
 ) -> ReadyResponse:
-    """Readiness: the app can do useful work, i.e. the database answers and
-    uploads can be written."""
+    """Readiness: the app can do useful work, i.e. the database answers,
+    uploads can be written and live updates are being received."""
     try:
         await db.execute(text("SELECT 1"))
     except Exception:
@@ -55,4 +57,10 @@ async def ready(
         await anyio.to_thread.run_sync(storage.ensure_writable)
     except StorageUnavailable:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Storage unavailable")
-    return ReadyResponse(status="ready", database="ok", storage="ok")
+    try:
+        listening = get_hub().listening
+    except StreamsUnavailable:
+        listening = False
+    if not listening:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Live updates unavailable")
+    return ReadyResponse(status="ready", database="ok", storage="ok", realtime="ok")
