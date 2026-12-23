@@ -151,15 +151,19 @@ jobs:
           REDIS_PASSWORD: ci-not-a-secret
         run: docker compose -f compose.yaml config --quiet
 
-      # nginx -t on both sites, as on the server (nginx 1.24, Ubuntu 24.04), with
-      # a throwaway certificate where certbot puts the real one.
+      # The site as install.sh renders it from an env file, plus the catch-all,
+      # through nginx -t as on the server (nginx 1.24, Ubuntu 24.04), with a
+      # throwaway certificate where certbot puts the real one.
       - name: Check the nginx config
         run: |
-          live=/tmp/letsencrypt/live/pasteroom.tabflux.com
-          mkdir -p "$live"
+          printf 'SITE_URL=https://ci.example.test\nSITE_ALIASES=www.ci.example.test\n' > /tmp/ci.env
+          mkdir -p /tmp/nginx-conf /tmp/letsencrypt/live/ci.example.test
+          ENV_FILE=/tmp/ci.env deploy/nginx/install.sh --print > /tmp/nginx-conf/pasteroom.conf
+          cp deploy/nginx/00-catch-all.conf /tmp/nginx-conf/
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
-            -keyout "$live/privkey.pem" -out "$live/fullchain.pem" 2>/dev/null
+            -keyout /tmp/letsencrypt/live/ci.example.test/privkey.pem \
+            -out /tmp/letsencrypt/live/ci.example.test/fullchain.pem 2>/dev/null
           docker run --rm \
-            -v "$PWD/deploy/nginx:/etc/nginx/conf.d:ro" \
+            -v /tmp/nginx-conf:/etc/nginx/conf.d:ro \
             -v /tmp/letsencrypt:/etc/letsencrypt:ro \
             nginx:1.24-alpine nginx -t

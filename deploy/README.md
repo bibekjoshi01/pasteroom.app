@@ -1,142 +1,158 @@
-## Deploying
+# Deploying PasteRoom
 
-PasteRoom runs on **one Linux server**: the app in **Docker Compose**, behind
-**nginx** on the server itself. Everything is in [`deploy/`](./):
+PasteRoom runs on one Linux server: the app in **Docker Compose**, behind the
+server's **nginx**, which can keep serving other sites next to it. The domain
+lives in one place, `deploy/.env`; nothing else names it.
 
 ```
-Visitor ──► (Cloudflare) ──► nginx :443 (HTTPS) ─┬─ /api/*, /health, /ready ──► api  127.0.0.1:8000 (FastAPI)
-                                                 └─ everything else ─────────► web  127.0.0.1:3000 (Next.js)
-             api ──► postgres (rooms, items, members) · redis (rate limits, live events)
-             api ──► uploads volume (file bytes)
+https://<SITE_URL> ──► nginx :443 ─┬─ /api/*, /health*, /ready ──► api  127.0.0.1:8000
+                                   └─ everything else ───────────► web  127.0.0.1:3000
+                       api ──► postgres · redis · uploads volume
 ```
 
-Only nginx is reachable from outside: the containers listen on `127.0.0.1`.
-The site and the API share one domain, so there is no CORS and the browser makes
-no extra preflight requests. nginx can keep serving other sites on the same
-server; PasteRoom is one more `server` block.
+Only nginx faces the internet: the containers listen on `127.0.0.1`.
 
-### First deploy
+| File                                                             | What it is                                                  |
+| ---------------------------------------------------------------- | ----------------------------------------------------------- |
+| [`.env.example`](.env.example)                                   | Settings, domain included: copy to `deploy/.env`            |
+| [`compose.yaml`](compose.yaml)                                   | The app: web, api, migrate, postgres, redis                 |
+| [`nginx/install.sh`](nginx/install.sh)                           | Sets up the nginx site and certificate from `deploy/.env`   |
+| [`nginx/pasteroom.conf.template`](nginx/pasteroom.conf.template) | The nginx site, filled in by `install.sh`                   |
+| [`nginx/00-catch-all.conf`](nginx/00-catch-all.conf)             | Refuses hostnames the server doesn't host (once per server) |
 
-1. **A server:** Ubuntu 24.04 (or similar) with 2 GB RAM and 40 GB disk is
-   plenty to start. Open only ports 22, 80 and 443 (e.g. `ufw allow OpenSSH`,
-   `ufw allow 80`, `ufw allow 443`, `ufw enable`).
-2. **DNS:** point an `A` record (and `AAAA` for IPv6) for the domain at the
-   server.
-3. **Docker and nginx:** Docker Engine with the Compose plugin
-   (`curl -fsSL https://get.docker.com | sh`), and `sudo apt install nginx`.
-4. **The code and settings:**
+## First deploy
 
-   ```bash
-   git clone <this repository> /opt/pasteroom && cd /opt/pasteroom
-   cp deploy/.env.example deploy/.env
-   nano deploy/.env     # site URL, two passwords (openssl rand -hex 32), contact email
-   ```
+**You need:** a server with Docker (with Compose), nginx and certbot
+(`sudo apt install -y nginx certbot python3-certbot-nginx`), ports 80 and 443
+open, and a DNS `A` record for your domain, and each alias such as `www.`,
+pointing at the server (in Cloudflare: "DNS only"). Run everything from the
+project folder, e.g. `/var/www/projects/pasteroom.app`.
 
-5. **Start the app:**
-
-   ```bash
-   docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
-   curl http://127.0.0.1:8000/health     # {"status":"ok",...}
-   curl -sI http://127.0.0.1:3000 | head -1
-   ```
-
-   Compose starts Postgres and Redis, runs the migrations once (`migrate`), then
-   the API and the web app.
-
-6. **Certificate** (before the nginx config, which refuses to load without it).
-   certbot answers Let's Encrypt's check through the running nginx, without
-   touching other sites:
-
-   ```bash
-   sudo apt install certbot python3-certbot-nginx
-   sudo certbot certonly --nginx -d your.domain --deploy-hook "systemctl reload nginx"
-   ```
-
-   It renews the certificate by itself (a systemd timer) and reloads nginx each
-   time. `sudo certbot renew --dry-run` checks that renewal works.
-
-7. **Refuse unknown hostnames** (once per server, for all its sites). Without
-   this, nginx answers any name pointed at the server, and the bare IP, with
-   whichever site it loaded first. [`nginx/00-catch-all.conf`](nginx/00-catch-all.conf)
-   becomes the default and refuses them. Only one config may say
-   `default_server`, so check first and remove it anywhere else:
-
-   ```bash
-   grep -rn default_server /etc/nginx/sites-enabled/ /etc/nginx/conf.d/
-   sudo rm /etc/nginx/sites-enabled/default      # Ubuntu's stock site, if enabled
-   sudo cp deploy/nginx/00-catch-all.conf /etc/nginx/sites-available/
-   sudo ln -s /etc/nginx/sites-available/00-catch-all.conf /etc/nginx/sites-enabled/
-   ```
-
-8. **Add the site to nginx** with [`nginx/pasteroom.conf`](nginx/pasteroom.conf)
-   (set `server_name` and the domain in the two certificate paths first):
-
-   ```bash
-   sudo cp deploy/nginx/pasteroom.conf /etc/nginx/sites-available/pasteroom.conf
-   sudo ln -s /etc/nginx/sites-available/pasteroom.conf /etc/nginx/sites-enabled/
-   sudo nginx -t && sudo systemctl reload nginx
-   ```
-
-Then `curl https://your.domain/ready` should answer `"status":"ready"`.
-
-### Updating
+### 1. Code and settings
 
 ```bash
-cd /opt/pasteroom && git pull
-docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
+git clone https://github.com/bibekjoshi01/pasteroom.app.git /var/www/projects/pasteroom.app
+cd /var/www/projects/pasteroom.app
+cp deploy/.env.example deploy/.env
+nano deploy/.env    # SITE_URL, SITE_ALIASES, two passwords (openssl rand -hex 32), contact email
 ```
 
-Migrations run automatically before the new API starts; if one fails, the old
-version keeps running. On restart, uvicorn gives open requests and live streams
-30 s to finish; browsers reconnect by themselves. If `deploy/nginx/pasteroom.conf`
-changed, copy it again and reload nginx.
+### 2. Start the app
 
-`CONTACT_EMAIL` and `SITE_URL` are baked into the web app at build time, so
-change them in `deploy/.env` and run the same command to rebuild.
+```bash
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build --remove-orphans
+curl http://127.0.0.1:8000/health        # {"status":"ok",...}
+curl -sI http://127.0.0.1:3000 | head -1 # HTTP/1.1 200 OK
+```
 
-### Adding a domain
+### 3. Refuse unknown hostnames (once per server)
 
-To serve PasteRoom on another domain too (e.g. `pasteroom.app` next to a
-temporary subdomain): point its DNS at the server, add it to both `server_name`
-lines in the nginx config, add it to the certificate
-(`sudo certbot certonly --nginx -d old.domain -d new.domain --expand`), reload nginx, then
-set `SITE_URL` to the main address in `deploy/.env` and rebuild. Nothing in
-Docker changes.
+Without this, nginx shows its first site for any name pointed at the server,
+and for the bare IP. Only one config may be the `default_server`:
 
-### nginx's part
+```bash
+grep -rn default_server /etc/nginx/sites-enabled/ /etc/nginx/conf.d/
+```
 
-The nginx config sets `X-Forwarded-For` rather than appending to it, so a
-visitor can't fake their address. It streams uploads and live updates through
-without buffering, caps request bodies (105 MB for the API, 1 MB elsewhere),
-adds HSTS, and keeps no access log.
+If that lists Ubuntu's stock site, disable it with
+`sudo rm /etc/nginx/sites-enabled/default`. If it lists any other site, remove
+the word `default_server` from that site's `listen` lines. Then:
 
-Cloudflare: with DNS only, visitors reach nginx directly. If you turn
-Cloudflare's proxy on later, the config already takes visitors' real IPs from
-`CF-Connecting-IP` (trusted only from Cloudflare's addresses), so rate limits
-keep working per visitor. Then set SSL/TLS to **Full (strict)**. Note that its
-free plan refuses request bodies over 100 MB, so files right at our 100 MB
-limit get Cloudflare's error page instead of ours.
+```bash
+sudo cp deploy/nginx/00-catch-all.conf /etc/nginx/sites-available/
+sudo ln -sf /etc/nginx/sites-available/00-catch-all.conf /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
 
-### Settings
+### 4. nginx site and certificate
+
+```bash
+deploy/nginx/install.sh
+```
+
+It reads `SITE_URL` and `SITE_ALIASES` from `deploy/.env`, gets the
+certificate (certbot asks for an email the first time), installs the site and
+reloads nginx. If `nginx -t` fails, it puts the previous configuration back
+and reloads nothing, so other sites keep running. certbot renews the
+certificate by itself (`sudo certbot renew --dry-run` tests that).
+`deploy/nginx/install.sh --print` shows the config without changing anything.
+
+### 5. Check
+
+```bash
+curl https://your.domain/ready              # "status":"ready"
+curl -sI https://www.your.domain | head -3  # 301 to https://your.domain/ (if an alias)
+```
+
+Then point an uptime monitor at `/ready` and `/health/cleanup` on your domain.
+
+## Updating
+
+```bash
+cd /var/www/projects/pasteroom.app && git pull
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build --remove-orphans
+deploy/nginx/install.sh   # only if the nginx template or the domain changed
+```
+
+Migrations run before the new API starts; if one fails, the old version keeps
+running. Open requests and live streams get 30 s to finish; browsers reconnect
+by themselves.
+
+## Changing the domain
+
+Point the new domain's DNS at the server, change `SITE_URL` (and
+`SITE_ALIASES`) in `deploy/.env`, then rebuild and reinstall:
+
+```bash
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
+deploy/nginx/install.sh
+```
+
+The old domain stops being served. To keep it working as a redirect, add it to
+`SITE_ALIASES` instead.
+
+## Troubleshooting
+
+| What you see                                      | Why, and the fix                                                                                                  |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Another site, or a certificate for another domain | nginx has no site for the name yet: steps 3 and 4                                                                 |
+| `install.sh: not a domain name`                   | Check `SITE_URL` and `SITE_ALIASES` in `deploy/.env`                                                              |
+| certbot fails                                     | DNS for every name must point at this server, and port 80 must be open                                            |
+| `nginx -t` fails                                  | Nothing was reloaded and other sites keep running. "duplicate default server": step 3                             |
+| `502 Bad Gateway`                                 | The containers aren't running: `docker compose -f deploy/compose.yaml --env-file deploy/.env ps` and `… logs api` |
+| `/ready` answers 503                              | Its message says which part (database, storage, live updates); see `… logs api`                                   |
+
+**Cloudflare proxy (orange cloud)**: everything above assumes "DNS only". With
+the proxy on, every visitor appears to come from Cloudflare, so the rate limits
+would lump them together. Add Cloudflare's addresses
+(https://www.cloudflare.com/ips) as `set_real_ip_from …;` lines plus
+`real_ip_header CF-Connecting-IP;` to the main `server` block of the template,
+set SSL/TLS to "Full (strict)", and note that its free plan refuses uploads
+over 100 MB.
+
+## Settings
 
 `deploy/.env` holds everything that differs per server:
 
-| Variable                              | Example                                   |
-| ------------------------------------- | ----------------------------------------- |
-| `SITE_URL`                            | `https://pasteroom.app`                   |
-| `POSTGRES_PASSWORD`, `REDIS_PASSWORD` | `openssl rand -hex 32` each               |
-| `CONTACT_EMAIL`                       | shown on the Privacy and Terms pages      |
-| `API_WORKERS`                         | `2` (API processes; raise with CPU cores) |
+| Variable                              | Example                                                         |
+| ------------------------------------- | --------------------------------------------------------------- |
+| `SITE_URL`                            | `https://pasteroom.app` (the domain nginx serves)               |
+| `SITE_ALIASES`                        | `www.pasteroom.app` (redirect to it; comma-separated, or empty) |
+| `POSTGRES_PASSWORD`, `REDIS_PASSWORD` | `openssl rand -hex 32` each                                     |
+| `CONTACT_EMAIL`                       | shown on the Privacy and Terms pages                            |
+| `API_WORKERS`                         | `2` (API processes; raise with CPU cores)                       |
+| `WEB_PORT`, `API_PORT`                | `3000`, `8000` (on 127.0.0.1; change only if taken)             |
 
 The API's other settings (quotas, rate limits, timeouts) have production
 defaults; see `backend/.env.example`. The API **refuses to start** in production
 if `DEBUG=true`, if rate limiting is off, or if `REDIS_URL` is missing. There is
 no signing key to manage: room keys are random and checked against their hashes.
 
-### What runs where
+## What runs where
 
-- **nginx** (on the server, not in Docker) does HTTPS and passes requests to
-  web and api; see "nginx's part" above.
+- **nginx** (on the server, not in Docker) does HTTPS, redirects `www.` and
+  `http://`, caps request bodies (105 MB for the API, 1 MB elsewhere), streams
+  uploads and live updates without buffering, adds HSTS and keeps no access log.
 - **web**: the Next.js server, non-root, on `127.0.0.1:3000`. It compresses its
   own responses.
 - **api**: uvicorn with `API_WORKERS` processes, non-root, on `127.0.0.1:8000`.
@@ -156,7 +172,7 @@ The API can run as several processes on this one server. Several _servers_
 would also need shared file storage, since uploads are on this server's disk
 (swap `LocalStorage` for an S3-compatible store).
 
-### Operating it
+## Operating it
 
 - **Health checks:** `GET /health` (process is up), `GET /ready` (database,
   storage and live updates work; 503 otherwise) and `GET /health/cleanup`. Point
