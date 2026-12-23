@@ -149,7 +149,9 @@ jobs:
           SITE_URL: https://pasteroom.app
           POSTGRES_PASSWORD: ci-not-a-secret
           REDIS_PASSWORD: ci-not-a-secret
-        run: docker compose -f compose.yaml config --quiet
+        run: |
+          docker compose -f compose.yaml config --quiet
+          docker compose -f ../compose.yml config --quiet   # local development
 
       # The site as install.sh renders it from an env file, plus the catch-all,
       # through nginx -t as on the server (nginx 1.24, Ubuntu 24.04), with a

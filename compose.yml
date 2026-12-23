@@ -1,0 +1,82 @@
+# PasteRoom for local development, in one command:
+#
+#   docker compose up --build        # http://localhost:3000 (API on :8000)
+#
+# Your code is mounted into the containers: edits reload the web app and the
+# API at once, no rebuild needed. After changing package-lock.json or
+# requirements.txt, rebuild with fresh dependencies:
+#
+#   docker compose up --build --renew-anon-volumes
+#
+# Ports taken by something else? WEB_PORT=3001 API_PORT=8001 docker compose up
+# Start over with an empty database: docker compose down -v
+#
+# Development only: fixed passwords, no Redis (live updates and rate limits run
+# in memory, in one API process). For production, see deploy/.
+
+name: pasteroom-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pasteroom
+      POSTGRES_PASSWORD: pasteroom
+      POSTGRES_DB: pasteroom
+    ports:
+      # For psql or a database GUI: 5433, so a Postgres on your machine can keep 5432.
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pasteroom -d pasteroom"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    # Migrate, then serve with auto-reload on code changes.
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app --reload-dir migrations
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql+asyncpg://pasteroom:pasteroom@postgres:5432/pasteroom
+      CORS_ORIGINS: http://localhost:${WEB_PORT:-3000}
+      RATE_LIMIT_ENABLED: "false"
+      STORAGE_DIR: /data/uploads
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+      - uploads:/data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./frontend
+      target: deps # just Node and the installed packages; the code is mounted
+    command: ["npx", "next", "dev", "--hostname", "0.0.0.0", "--port", "3000"]
+    environment:
+      # The browser calls the API on your machine, not inside Docker.
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:${API_PORT:-8000}
+      NEXT_PUBLIC_SITE_URL: http://localhost:${WEB_PORT:-3000}
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    volumes:
+      - ./frontend:/app
+      # Kept inside the container: Linux packages, not your machine's, and a
+      # build folder that doesn't clash with `npm run dev` outside Docker.
+      - /app/node_modules
+      - /app/.next
+    depends_on:
+      - api
+
+volumes:
+  postgres:
+  uploads:

@@ -59,9 +59,30 @@ Browser ──HTTPS──► Next.js (static UI)
 
 ## Local development
 
+### With Docker (one command)
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:3000 (the API is on http://localhost:8000). This starts
+PostgreSQL, the API (it runs the migrations first) and the web app, from
+[`compose.yml`](compose.yml). Your code is mounted in, so edits reload at once.
+
+- Ports taken? `WEB_PORT=3001 API_PORT=8001 docker compose up`
+- Changed `package-lock.json` or `requirements.txt`? `docker compose up --build --renew-anon-volumes`
+- A new page doesn't show up? `docker compose restart web`
+- Empty database: `docker compose down -v`
+- Database from your machine: `psql postgresql://pasteroom:pasteroom@localhost:5433/pasteroom`
+
+It's for development only: fixed passwords, and no Redis (live updates and
+rate limits run in memory). Production is in [`deploy/`](deploy/README.md).
+
+### Without Docker
+
 Prerequisites: Node.js 20.9+, Python 3.12+, PostgreSQL 14+.
 
-### 1. Database (once)
+#### 1. Database (once)
 
 ```bash
 psql -d postgres <<'SQL'
@@ -71,7 +92,7 @@ CREATE DATABASE localshare_test OWNER localshare;
 SQL
 ```
 
-### 2. Backend
+#### 2. Backend
 
 ```bash
 cd backend
@@ -85,7 +106,7 @@ uvicorn app.main:app --reload --port 8000
 
 Tests (use the `localshare_test` database): `pytest`
 
-### 3. Frontend
+#### 3. Frontend
 
 ```bash
 cd frontend
