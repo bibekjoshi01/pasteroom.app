@@ -96,8 +96,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # next typegen first: route and layout types (LayoutProps, PageProps…) are
+      # generated into .next/, which a fresh checkout doesn't have.
       - name: Type check
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       - name: Lint
         run: npm run lint -- --max-warnings 0

@@ -16,7 +16,7 @@ Thanks for helping out! Small, focused changes are the easiest to review.
 cd backend && .venv/bin/python -m pytest
 
 # Frontend
-cd frontend && npx tsc --noEmit && npm run lint && npm run build
+cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 
 All of these should pass. GitHub Actions runs the same checks on every pull
