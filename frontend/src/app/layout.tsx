@@ -1,22 +1,23 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Inter_Tight, JetBrains_Mono } from "next/font/google";
+import { Red_Hat_Display, Red_Hat_Mono, Red_Hat_Text } from "next/font/google";
 import "./globals.css";
 import { LogoDefs } from "@/components/logo";
 
-const inter = Inter({
-  variable: "--font-inter",
+// Body text: Red Hat Text is drawn for reading at small sizes.
+const redHatText = Red_Hat_Text({
+  variable: "--font-red-hat-text",
   subsets: ["latin"],
 });
 
-// Display face for headings: a tighter cut of Inter.
-const interTight = Inter_Tight({
-  variable: "--font-inter-tight",
+// Headings: the display cut of the same family.
+const redHatDisplay = Red_Hat_Display({
+  variable: "--font-red-hat-display",
   subsets: ["latin"],
 });
 
 // Code, shared text and the room code.
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-jetbrains-mono",
+const redHatMono = Red_Hat_Mono({
+  variable: "--font-red-hat-mono",
   subsets: ["latin"],
 });
 
@@ -68,7 +69,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${inter.variable} ${interTight.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${redHatText.variable} ${redHatDisplay.variable} ${redHatMono.variable} h-full antialiased`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
