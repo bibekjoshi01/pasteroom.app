@@ -19,8 +19,12 @@ cd backend && .venv/bin/python -m pytest
 cd frontend && npx tsc --noEmit && npm run lint && npm run build
 ```
 
-All of these should pass. If you change how the app behaves, update the
-README (and the Privacy Policy or FAQs, if what is stored or shown changes).
+All of these should pass. GitHub Actions runs the same checks on every pull
+request (see `.github/workflows/ci.yml`), with the backend tests both with and
+without Redis, plus a migrations check and a build of the Docker images.
+
+If you change how the app behaves, update the README (and the Privacy Policy
+or FAQs, if what is stored or shown changes).
 
 ## Commit messages
 
