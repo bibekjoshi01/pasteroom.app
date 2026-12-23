@@ -51,6 +51,7 @@ async def share_file(
     file: Annotated[UploadFile, File()],
     sender: Annotated[str, Form(min_length=1, max_length=SENDER_MAX)],
     expires_in: Annotated[int, Form()],
+    batch_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> ItemOut:
     settings = get_settings()
     max_bytes = settings.max_upload_bytes
@@ -74,6 +75,7 @@ async def share_file(
             max_items=settings.max_room_items,
             max_room_bytes=settings.max_room_bytes,
             min_free_bytes=settings.min_free_disk_bytes,
+            batch_id=batch_id,
         )
     except FileTooLarge:
         raise too_large

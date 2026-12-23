@@ -23,6 +23,7 @@ class TextItemCreate(BaseModel):
     text: Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=TEXT_MAX)]
     sender: Sender
     expires_in: int
+    batch_id: uuid.UUID | None = None  # shared together with the items carrying the same id
 
     _check_expiry = field_validator("expires_in")(check_expiry)
 
@@ -46,6 +47,7 @@ class ItemOut(BaseModel):
     sender: str
     text: str | None
     file: FileInfo | None
+    batch_id: uuid.UUID | None
     created_at: datetime
     expires_at: datetime
     # Relative to whoever is asking:

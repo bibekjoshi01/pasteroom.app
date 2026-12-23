@@ -32,6 +32,9 @@ class Item(Base):
     # Member id from the sharer's signed token: the identity that may delete it.
     # NULL for items shared before member ids existed (only the owner can delete those).
     author_id: Mapped[str | None] = mapped_column(String(32))
+    # Items shared together (text and files from one Share) carry the same id,
+    # so the app shows them as one message. NULL = shared on its own.
+    batch_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
 
     text: Mapped[str | None] = mapped_column(Text)
     file_name: Mapped[str | None] = mapped_column(String(255))

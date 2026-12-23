@@ -264,3 +264,62 @@ def test_file_that_cannot_be_unlinked_is_swept_later(
     assert run(sweep()) == 1
     assert not storage.path_for(room_id, doomed["id"]).exists()
     assert storage.path_for(room_id, kept["id"]).exists()  # files with an item are never touched
+
+
+def test_text_and_files_shared_together_carry_one_batch(client: TestClient, make_room: Callable[..., dict]) -> None:
+    session = make_room()
+    code = session["room"]["code"]
+    batch = "6f1c2b7e-3a4d-4e5f-8a9b-0c1d2e3f4a5b"
+
+    text_item = client.post(
+        f"/api/v1/rooms/{code}/items/text",
+        json={"text": "see attached", "sender": "Red Otter", "expires_in": HOUR, "batch_id": batch},
+        headers=auth(session),
+    ).json()
+    file_item = client.post(
+        f"/api/v1/rooms/{code}/items/file",
+        files={"file": ("a.txt", b"a", "text/plain")},
+        data={"sender": "Red Otter", "expires_in": str(HOUR), "batch_id": batch},
+        headers=auth(session),
+    ).json()
+    alone = share_text(client, session, "on its own").json()
+
+    assert text_item["batch_id"] == file_item["batch_id"] == batch
+    assert alone["batch_id"] is None
+    listed = client.get(f"/api/v1/rooms/{code}/items", headers=auth(session)).json()
+    assert sorted(i["batch_id"] or "" for i in listed) == ["", batch, batch]
+
+
+def test_cannot_join_someone_elses_batch(client: TestClient, make_room: Callable[..., dict]) -> None:
+    owner = make_room()
+    code = owner["room"]["code"]
+    batch = "0b6e3f1a-9c2d-4e7f-8a1b-2c3d4e5f6a7b"
+    client.post(
+        f"/api/v1/rooms/{code}/items/text",
+        json={"text": "mine", "sender": "Owner", "expires_in": HOUR, "batch_id": batch},
+        headers=auth(owner),
+    )
+    other = join(client, owner)
+
+    sneaky = client.post(
+        f"/api/v1/rooms/{code}/items/file",
+        files={"file": ("x.txt", b"x", "text/plain")},
+        data={"sender": "Owner", "expires_in": str(HOUR), "batch_id": batch},
+        headers=auth(other),
+    )
+
+    assert sneaky.status_code == 201
+    assert sneaky.json()["batch_id"] is None  # shared, but on its own
+
+
+def test_bad_batch_id_is_rejected(client: TestClient, make_room: Callable[..., dict]) -> None:
+    session = make_room()
+    code = session["room"]["code"]
+
+    bad = client.post(
+        f"/api/v1/rooms/{code}/items/text",
+        json={"text": "hi", "sender": "Red Otter", "expires_in": HOUR, "batch_id": "not-a-uuid"},
+        headers=auth(session),
+    )
+
+    assert bad.status_code == 422

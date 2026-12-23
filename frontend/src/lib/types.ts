@@ -7,6 +7,7 @@ export type Item = {
   expiresAt: number; // epoch ms
   mine: boolean; // shared from this device
   canDelete: boolean; // own item, or this device created the room (checked by the server too)
+  batchId: string | null; // items shared together (one Share) have the same id and show as one message
 } & ({ kind: "text"; text: string } | { kind: "file"; file: FileInfo });
 
 /** What the UI is allowed to know about a room. Never includes the password. */

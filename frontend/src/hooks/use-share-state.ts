@@ -438,7 +438,7 @@ export function useShareState() {
   const ITEM_LIFETIME_MS = MAX_EXPIRY_MS;
 
   /** Returns an error message, or null on success. */
-  async function shareText(text: string): Promise<string | null> {
+  async function shareText(text: string, batchId: string | null = null): Promise<string | null> {
     if (!session) return null;
     const trimmed = text.trim();
     if (!trimmed) return null;
@@ -446,7 +446,7 @@ export function useShareState() {
       return `That's too long. The limit is ${MAX_TEXT_LENGTH.toLocaleString()} characters.`;
     }
     try {
-      addItem(await api.shareText(session, text, boot.device, ITEM_LIFETIME_MS));
+      addItem(await api.shareText(session, text, boot.device, ITEM_LIFETIME_MS, batchId));
       return null;
     } catch (error) {
       return messageOf(error);
@@ -462,6 +462,7 @@ export function useShareState() {
     files: File[],
     onProgress?: (upload: UploadState | null) => void,
     signal?: AbortSignal,
+    batchId: string | null = null,
   ): Promise<{ shared: File[]; error: string | null }> {
     const shared: File[] = [];
     if (!session) return { shared, error: null };
@@ -487,7 +488,7 @@ export function useShareState() {
         });
       report(0);
       try {
-        addItem(await api.shareFile(session, file, boot.device, ITEM_LIFETIME_MS, report, signal));
+        addItem(await api.shareFile(session, file, boot.device, ITEM_LIFETIME_MS, report, signal, batchId));
         shared.push(file);
       } catch (error) {
         if (error instanceof UploadCancelled) break; // stop the rest too
@@ -499,14 +500,24 @@ export function useShareState() {
     return { shared, error: problems.length ? problems.join(" ") : null };
   }
 
-  async function removeItem(id: string): Promise<void> {
+  /** Deletes items for everyone: one item, or every item of a message shared together. */
+  async function removeItems(ids: string[]): Promise<void> {
     if (!session) return;
-    const before = items;
-    setItems((all) => all.filter((i) => i.id !== id)); // feels instant
-    try {
-      await api.deleteItem(session, id);
-    } catch (error) {
-      if (!(error instanceof ApiError && error.status === 404)) setItems(before); // put it back
+    const removing = items.filter((i) => ids.includes(i.id));
+    setItems((all) => all.filter((i) => !ids.includes(i.id))); // feels instant
+    const results = await Promise.allSettled(ids.map((id) => api.deleteItem(session, id)));
+    // Put back only what the server still has (404 means it's already gone).
+    const failed = new Set(
+      ids.filter((_, n) => {
+        const r = results[n];
+        return r.status === "rejected" && !(r.reason instanceof ApiError && r.reason.status === 404);
+      }),
+    );
+    const kept = removing.filter((i) => failed.has(i.id));
+    if (kept.length) {
+      setItems((all) =>
+        [...all, ...kept.filter((k) => !all.some((i) => i.id === k.id))].sort((a, b) => b.createdAt - a.createdAt),
+      );
     }
   }
 
@@ -657,7 +668,7 @@ export function useShareState() {
     goHome,
     shareText,
     shareFiles,
-    removeItem,
+    removeItems,
     downloadItem,
     createRoom,
     joinRoom,

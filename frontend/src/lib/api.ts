@@ -23,6 +23,7 @@ type ItemDto = {
   id: string;
   kind: "text" | "file";
   sender: string;
+  batch_id: string | null;
   text: string | null;
   file: { name: string; size: number; content_type: string | null } | null;
   created_at: string;
@@ -51,6 +52,7 @@ function toItem(dto: ItemDto): Item {
     expiresAt: Date.parse(dto.expires_at),
     mine: dto.mine,
     canDelete: dto.can_delete,
+    batchId: dto.batch_id ?? null,
   };
   if (dto.kind === "file" && dto.file) {
     const file: FileInfo = { name: dto.file.name, size: dto.file.size };
@@ -215,11 +217,17 @@ export const api = {
     return ((await res.json()) as ItemDto[]).map(toItem);
   },
 
-  async shareText(session: Session, text: string, sender: string, expiresInMs: number): Promise<Item> {
+  async shareText(
+    session: Session,
+    text: string,
+    sender: string,
+    expiresInMs: number,
+    batchId: string | null = null,
+  ): Promise<Item> {
     const res = await call(`/rooms/${enc(session.room.code)}/items/text`, {
       method: "POST",
       token: session.token,
-      ...json({ text, sender, expires_in: Math.round(expiresInMs / 1000) }),
+      ...json({ text, sender, expires_in: Math.round(expiresInMs / 1000), ...(batchId && { batch_id: batchId }) }),
     });
     return toItem(await res.json());
   },
@@ -235,11 +243,13 @@ export const api = {
     expiresInMs: number,
     onProgress?: UploadProgress,
     signal?: AbortSignal,
+    batchId: string | null = null,
   ): Promise<Item> {
     const form = new FormData();
     form.append("file", file);
     form.append("sender", sender);
     form.append("expires_in", String(Math.round(expiresInMs / 1000)));
+    if (batchId) form.append("batch_id", batchId);
 
     return new Promise<Item>((resolve, reject) => {
       if (signal?.aborted) return reject(new UploadCancelled());

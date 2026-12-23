@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { newBatchId } from "@/lib/batch";
 import { MAX_FILE_BYTES } from "@/lib/config";
 import { formatBytes } from "@/lib/format";
 import type { UploadState } from "@/hooks/use-share-state";
@@ -10,11 +11,12 @@ import { btnPrimary, btnSmall, card } from "./ui";
 import { UploadProgress, type UploadView } from "./upload-progress";
 
 type Props = {
-  onShareText: (text: string) => Promise<string | null>;
+  onShareText: (text: string, batchId?: string | null) => Promise<string | null>;
   onShareFiles: (
     files: File[],
     onProgress?: (upload: UploadState | null) => void,
     signal?: AbortSignal,
+    batchId?: string | null,
   ) => Promise<{ shared: File[]; error: string | null }>;
 };
 
@@ -77,21 +79,25 @@ export function Composer({ onShareText, onShareFiles }: Props) {
     setPending((queued) => queued.filter((f) => f !== file));
   }
 
-  /** Share sends everything in the composer: the text first, then the files. */
+  /**
+   * Share sends everything in the composer: the text first, then the files.
+   * When that's more than one thing, they share a batch id and show up as one message.
+   */
   async function submit() {
     if (!canShare) return;
     setError(null);
     const files = pending;
+    const batchId = (hasText ? 1 : 0) + files.length > 1 ? newBatchId() : null;
     if (hasText) {
       const sent = text;
       setSending(true);
-      const result = await onShareText(sent);
+      const result = await onShareText(sent, batchId);
       setSending(false);
       if (result !== null) return setError(result); // keep the files queued too
       // Only clear what was sent: anything typed meanwhile stays.
       setText((current) => (current === sent ? "" : current));
     }
-    if (files.length > 0) await uploadFiles(files);
+    if (files.length > 0) await uploadFiles(files, batchId);
   }
 
   function trackProgress(state: UploadState | null) {
@@ -106,12 +112,12 @@ export function Composer({ onShareText, onShareFiles }: Props) {
     setUpload({ ...state, speed });
   }
 
-  async function uploadFiles(files: File[]) {
+  async function uploadFiles(files: File[], batchId: string | null) {
     if (controller.current) return;
     controller.current = new AbortController();
     samples.current = [];
     try {
-      const { shared, error } = await onShareFiles(files, trackProgress, controller.current.signal);
+      const { shared, error } = await onShareFiles(files, trackProgress, controller.current.signal, batchId);
       // What went through leaves the tray; failed or cancelled files stay, ready to retry.
       setPending((queued) => queued.filter((f) => !shared.includes(f)));
       setError(error);

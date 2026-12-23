@@ -5,7 +5,7 @@ from typing import Protocol
 
 import anyio
 from fastapi import UploadFile
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -77,6 +77,27 @@ async def room_bytes_used(db: AsyncSession, room: Room) -> int:
     return int(used or 0)
 
 
+async def own_batch(db: AsyncSession, member: Member, batch_id: uuid.UUID | None) -> uuid.UUID | None:
+    """The batch id, if it is free or already this member's own.
+
+    Batch ids are visible to everyone in the room, so without this check another
+    member could slip an item into someone else's message. Such an item is
+    simply shared on its own.
+    """
+    if batch_id is None:
+        return None
+    taken = await db.scalar(
+        select(Item.id)
+        .where(
+            Item.room_id == member.room.id,
+            Item.batch_id == batch_id,
+            or_(Item.author_id.is_(None), Item.author_id != member.id),
+        )
+        .limit(1)
+    )
+    return None if taken is not None else batch_id
+
+
 def can_delete(item: Item, member: Viewer) -> bool:
     """Your own items, or anything if you created the room."""
     return member.is_owner or (item.author_id is not None and item.author_id == member.id)
@@ -87,6 +108,7 @@ def to_out(item: Item, member: Viewer) -> ItemOut:
         id=item.id,
         kind=item.kind,  # type: ignore[arg-type]
         sender=item.sender,
+        batch_id=item.batch_id,
         text=item.text,
         file=(
             FileInfo(name=item.file_name, size=item.file_size, content_type=item.content_type)
@@ -130,6 +152,7 @@ async def add_text(db: AsyncSession, member: Member, data: TextItemCreate, max_i
         kind="text",
         sender=data.sender,
         author_id=member.id,
+        batch_id=await own_batch(db, member, data.batch_id),
         text=data.text,
         created_at=utcnow(),
         expires_at=item_expiry(room, data.expires_in),
@@ -150,9 +173,11 @@ async def add_file(
     max_items: int,
     max_room_bytes: int,
     min_free_bytes: int,
+    batch_id: uuid.UUID | None = None,
 ) -> ItemOut:
     room = member.room
     await check_room_capacity(db, room, max_items)
+    batch_id = await own_batch(db, member, batch_id)
     room_left = max_room_bytes - await room_bytes_used(db, room)
     if room_left <= 0:
         raise RoomFull("This room has reached its storage limit. Delete some files or create a new room.")
@@ -178,6 +203,7 @@ async def add_file(
         kind="file",
         sender=sender,
         author_id=member.id,
+        batch_id=batch_id,
         file_name=clean_file_name(upload.filename),
         file_size=size,
         content_type=(upload.content_type or "application/octet-stream")[:255],
