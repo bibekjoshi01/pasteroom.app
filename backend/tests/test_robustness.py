@@ -232,7 +232,7 @@ def test_rate_limiter_forgets_idle_clients(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_cleanup_skips_while_another_process_holds_the_lock(storage: LocalStorage) -> None:
-    async def scenario() -> tuple[int, int]:
+    async def scenario():
         async with test_engine.connect() as other:
             await other.execute(text("SELECT pg_advisory_lock(:id)"), {"id": _CLEANUP_LOCK_ID})
             try:
@@ -241,7 +241,8 @@ def test_cleanup_skips_while_another_process_holds_the_lock(storage: LocalStorag
             finally:
                 await other.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": _CLEANUP_LOCK_ID})
 
-    assert run(scenario()) == (0, 0)
+    purged = run(scenario())
+    assert (purged.rooms, purged.items) == (0, 0)
 
 
 def test_cleanup_removes_orphaned_upload_folders(

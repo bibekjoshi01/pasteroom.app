@@ -56,7 +56,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     cleanup = None
     if settings.cleanup_interval_seconds > 0:
         cleanup = asyncio.create_task(
-            run_cleanup_forever(SessionLocal, get_storage(), settings.cleanup_interval_seconds)
+            run_cleanup_forever(
+                SessionLocal,
+                get_storage(),
+                settings.cleanup_interval_seconds,
+                batch_size=settings.cleanup_batch_size,
+                budget_seconds=settings.cleanup_max_run_seconds,
+                orphan_interval=settings.cleanup_orphan_interval_seconds,
+            )
         )
     yield
     # Uvicorn first waits (up to --timeout-graceful-shutdown) for open requests,

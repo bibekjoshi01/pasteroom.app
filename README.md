@@ -69,6 +69,7 @@ Browser ──HTTPS──► Next.js (static UI)
 | `GET` | `/api/v1/rooms/{code}/items/{id}/file` | Download a file 🔒 |
 | `DELETE` | `/api/v1/rooms/{code}/items/{id}` | Delete for everyone: own items, or any for the room's creator 🔒 |
 | `GET` | `/health`, `/ready` | Liveness / readiness (database) checks |
+| `GET` | `/health/cleanup` | Cleanup job status; 503 when it keeps failing |
 
 🔒 needs the room token. In development the interactive docs are at
 http://localhost:8000/docs.
@@ -227,6 +228,15 @@ WantedBy=multi-user.target
 
 - **Health checks:** `GET /health` (process is up) and `GET /ready` (database
   answers and storage is writable; 503 otherwise). Point uptime monitoring at `/ready`.
+- **Cleanup** runs inside the API every 60 s: expired rows go in batches of 500,
+  each its own short transaction with a 15 s statement timeout, and a run stops
+  after 20 s (a backlog continues 5 s later), so it never slows requests down.
+  Orphaned files are swept every 30 min. Advisory locks keep it to one process
+  at a time. A failing run is retried next round; after 3 failures in a row it
+  logs an error, and `GET /health/cleanup` returns 503 (it also does if no run has
+  succeeded for 10 minutes). Add that URL to your uptime monitor. `/ready` reports
+  the cleanup state but stays 200, so a cleanup problem never takes a working
+  server out of rotation.
 - **Logs** go to stdout (`journalctl -u pasteroom-api`). Every response has an
   `X-Request-ID`; unexpected errors are logged with it, and users see it as
   "Ref: …" in the error message, so a reported problem can be found in the logs.

@@ -7,7 +7,7 @@ of the code never reads `os.environ` directly.
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 INSECURE_DEV_SECRET = "dev-only-insecure-secret-change-me"
@@ -53,6 +53,12 @@ class Settings(BaseSettings):
 
     # How often expired rooms, items and files are deleted. 0 disables the job.
     cleanup_interval_seconds: int = 60
+    # Rows deleted per transaction, and the most time one run may take. A larger
+    # backlog drains over several runs, so cleanup never holds up requests.
+    cleanup_batch_size: int = Field(default=500, ge=1, le=5000)
+    cleanup_max_run_seconds: float = Field(default=20, gt=0)
+    # How often to look for files and folders left behind by crashes (a full disk scan).
+    cleanup_orphan_interval_seconds: int = Field(default=1800, ge=60)
 
     # Abuse limits, per client IP address. Turn off only for local development:
     # repeated testing from one machine hits them quickly.

@@ -141,7 +141,7 @@ def test_cleanup_deletes_expired_items_rooms_and_files(
     upload(client, keep, "expires.txt")
     upload(client, gone, "in-expired-room.txt")
 
-    async def expire_and_purge() -> tuple[int, int]:
+    async def expire_and_purge():
         async with test_engine.begin() as conn:
             await conn.execute(text("UPDATE items SET expires_at = now() - interval '1 s' WHERE file_name = 'expires.txt'"))
             await conn.execute(text("UPDATE rooms SET expires_at = now() - interval '1 s' WHERE code = 'gone'"))
@@ -150,9 +150,9 @@ def test_cleanup_deletes_expired_items_rooms_and_files(
         async with TestSession() as db:
             return await purge_expired(db, storage)
 
-    rooms_deleted, _ = run(expire_and_purge())
+    purged = run(expire_and_purge())
 
-    assert rooms_deleted == 1
+    assert purged.rooms == 1 and purged.finished
     items = client.get("/api/v1/rooms/keep/items", headers=auth(keep)).json()
     assert [i["file"]["name"] for i in items] == ["stays.txt"]
     assert len([p for p in storage.root.rglob("*") if p.is_file()]) == 1
