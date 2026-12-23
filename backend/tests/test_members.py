@@ -10,7 +10,6 @@ from collections.abc import Callable
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from app.core.config import get_settings
 from app.core.security import hash_token
 from tests.conftest import auth, run, test_engine
 from tests.test_items import item_room_id, join, share_text
@@ -44,24 +43,17 @@ def test_database_keeps_only_a_hash_of_each_token(make_room: Callable[..., dict]
 
 
 def test_a_leaked_secret_key_cannot_mint_tokens(client: TestClient, make_room: Callable[..., dict]) -> None:
-    # What an attacker with SECRET_KEY could build under the old signed-token scheme.
+    # What an attacker with the old SECRET_KEY could build under the old signed-token scheme.
     session = make_room(password="secret1")
     claims = {"r": str(item_room_id(session)), "e": int(time.time()) + 3600, "m": "f" * 32, "o": True}
     b64 = lambda raw: base64.urlsafe_b64encode(raw).rstrip(b"=").decode()  # noqa: E731
     payload = b64(json.dumps(claims).encode())
-    key = get_settings().secret_key.encode()
+    key = b"dev-only-insecure-secret-change-me"  # the old default key
     forged = f"{payload}.{b64(hmac.new(key, payload.encode(), hashlib.sha256).digest())}"
 
     response = client.get(items_url(session), headers={"Authorization": f"Bearer {forged}"})
 
     assert response.status_code == 401
-
-
-def test_tokens_do_not_depend_on_secret_key(client: TestClient, make_room: Callable[..., dict], monkeypatch) -> None:
-    session = make_room()
-    monkeypatch.setattr(get_settings(), "secret_key", "rotated-" + "x" * 40)
-
-    assert client.get(items_url(session), headers=auth(session)).status_code == 200
 
 
 def test_leave_revokes_the_token_everywhere(client: TestClient, make_room: Callable[..., dict]) -> None:

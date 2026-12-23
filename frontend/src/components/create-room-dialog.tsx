@@ -5,7 +5,6 @@ import { useState } from "react";
 import { generateCode } from "@/lib/code";
 import {
   CODE_MAX_LENGTH,
-  CODE_MIN_LENGTH,
   EXPIRY_OPTIONS,
   ROOM_NAME_MAX,
 } from "@/lib/config";
@@ -13,7 +12,7 @@ import type { CreateRoomInput, FieldError } from "@/lib/types";
 import { ExpiryChips, Switch } from "./controls";
 import { RefreshIcon } from "./icons";
 import { Field, Modal } from "./modal";
-import { btnGhost, btnPrimary, field } from "./ui";
+import { btnPrimary, field } from "./ui";
 
 type Props = {
   defaultExpiryMs: number;

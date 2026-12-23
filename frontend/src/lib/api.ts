@@ -5,6 +5,7 @@
 
 import type { FileInfo, Item, RoomInfo } from "./types";
 
+// Empty means the API is on this same domain (production: Caddy routes /api to it).
 const API_ROOT = `${(process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "")}/api/v1`;
 
 export class ApiError extends Error {

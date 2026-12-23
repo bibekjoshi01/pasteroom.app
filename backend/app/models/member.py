@@ -13,7 +13,7 @@ class RoomMember(Base):
 
     The device holds a random token; we store only its SHA-256 hash, so a database
     leak doesn't hand out working tokens. Access lasts until the room expires or
-    the member is revoked (Leave Room), and doesn't depend on SECRET_KEY at all.
+    the member is revoked (Leave Room), and no app-wide signing key is involved.
     """
 
     __tablename__ = "room_members"

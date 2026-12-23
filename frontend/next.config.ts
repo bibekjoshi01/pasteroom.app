@@ -1,7 +1,11 @@
 import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV !== "production";
-const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000").origin;
+// Empty in production: the API is served by the same domain under /api, so
+// 'self' covers it. Set (e.g. http://localhost:8000) when it lives elsewhere.
+const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+const apiOrigin = apiBase ? new URL(apiBase).origin : "";
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "";
 
 /**
  * Room tokens live in localStorage, so the policy's main job is containment:
@@ -15,16 +19,19 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  `connect-src 'self' ${apiOrigin}${isDev ? " ws: wss:" : ""}`,
+  `connect-src 'self'${apiOrigin ? ` ${apiOrigin}` : ""}${isDev ? " ws: wss:" : ""}`,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
-  // Only when the API is on https: otherwise a local production build couldn't reach it.
-  ...(apiOrigin.startsWith("https:") ? ["upgrade-insecure-requests"] : []),
+  // Only when served over https: otherwise a local production build couldn't load.
+  ...((apiOrigin || siteUrl).startsWith("https:") ? ["upgrade-insecure-requests"] : []),
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // A self-contained server in .next/standalone, so the Docker image needs no node_modules.
+  output: "standalone",
+  poweredByHeader: false,
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

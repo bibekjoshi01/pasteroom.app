@@ -5,7 +5,7 @@ import { useState } from "react";
 import { CODE_MAX_LENGTH } from "@/lib/config";
 import type { JoinResult } from "@/lib/types";
 import { Field, Modal } from "./modal";
-import { btnGhost, btnPrimary, field } from "./ui";
+import { btnPrimary, field } from "./ui";
 
 type Props = {
   initialCode?: string;

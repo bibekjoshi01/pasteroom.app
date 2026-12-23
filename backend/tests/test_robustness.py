@@ -273,4 +273,4 @@ def test_cleanup_removes_orphaned_upload_folders(
 
 def test_debug_is_refused_outside_development() -> None:
     with pytest.raises(ValueError, match="DEBUG=true"):
-        Settings(environment="production", secret_key="x" * 40, debug=True)
+        Settings(environment="production", debug=True)

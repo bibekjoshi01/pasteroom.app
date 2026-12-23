@@ -10,9 +10,6 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-INSECURE_DEV_SECRET = "dev-only-insecure-secret-change-me"
-
-
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -34,10 +31,6 @@ class Settings(BaseSettings):
     # Fail fast instead of hanging requests when Postgres is unreachable or stuck.
     db_connect_timeout_seconds: float = 10
     db_command_timeout_seconds: float = 30
-
-    # For signing server-issued values. Room tokens no longer use it (they are random
-    # and checked against room_members), but it stays required so anything signed later is safe.
-    secret_key: str = INSECURE_DEV_SECRET
 
     # NoDecode lets us accept a plain comma-separated string instead of JSON.
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
@@ -93,15 +86,9 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def require_real_secret_outside_development(self) -> "Settings":
-        if self.environment != "development" and (
-            self.secret_key == INSECURE_DEV_SECRET or len(self.secret_key) < 32
-        ):
-            raise ValueError(
-                "SECRET_KEY must be set to a random value of at least 32 characters "
-                "outside development. Generate one with: "
-                "python -c 'import secrets; print(secrets.token_urlsafe(48))'"
-            )
+    def refuse_unsafe_production_settings(self) -> "Settings":
+        # There is no signing key: room keys are random and checked against their
+        # stored hashes, so there is no app-wide secret to configure or leak.
         if self.environment != "development" and not self.rate_limit_enabled:
             raise ValueError("RATE_LIMIT_ENABLED=false is only allowed in development.")
         if self.environment != "development" and self.debug:

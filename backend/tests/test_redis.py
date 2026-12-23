@@ -111,5 +111,5 @@ def test_events_reach_streams_on_every_process() -> None:
 
 def test_production_requires_redis() -> None:
     with pytest.raises(ValidationError, match="REDIS_URL is required"):
-        Settings(environment="production", secret_key="x" * 40, redis_url=None)
-    Settings(environment="production", secret_key="x" * 40, redis_url="redis://localhost:6379/0")
+        Settings(environment="production", redis_url=None)
+    Settings(environment="production", redis_url="redis://localhost:6379/0")
