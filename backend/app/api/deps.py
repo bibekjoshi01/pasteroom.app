@@ -26,7 +26,12 @@ items_limiter = make_limiter("items", _settings.rate_limit_items_per_minute, 60)
 lookup_limiter = make_limiter("lookup", _settings.rate_limit_lookup_per_minute, 60)
 # Opening event streams: normal clients connect once and reconnect now and then.
 stream_limiter = make_limiter("stream", _settings.rate_limit_stream_per_minute, 60)
-ALL_LIMITERS = (create_room_limiter, join_limiter, items_limiter, lookup_limiter, stream_limiter)
+health_limiter = make_limiter("health", _settings.rate_limit_health_per_minute, 60)
+ALL_LIMITERS = (create_room_limiter, join_limiter, items_limiter, lookup_limiter, stream_limiter, health_limiter)
+
+# Docker's own health check calls the API from inside its container. Visitors
+# can't appear as loopback: Caddy drops any X-Forwarded-For they send.
+_LOOPBACK = frozenset({"127.0.0.1", "::1"})
 
 ROOM_GONE = "This room doesn't exist or has expired."
 
@@ -35,6 +40,17 @@ def limit(limiter: RateLimiter):
     async def dependency(request: Request) -> None:
         if _settings.rate_limit_enabled:
             await limiter.check(client_ip(request))
+
+    return Depends(dependency)
+
+
+def limit_health():
+    """The health checks' limit, without counting the container's own check."""
+
+    async def dependency(request: Request) -> None:
+        ip = client_ip(request)
+        if _settings.rate_limit_enabled and ip not in _LOOPBACK:
+            await health_limiter.check(ip)
 
     return Depends(dependency)
 

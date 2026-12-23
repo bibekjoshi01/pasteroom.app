@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     rate_limit_items_per_minute: int = 120
     # Looking up a room by code; stops scripts from enumerating short codes.
     rate_limit_lookup_per_minute: int = 60
+    # /health, /ready and /health/cleanup together. An uptime monitor needs a few
+    # a minute; /ready queries the database, so it shouldn't be callable in a loop.
+    rate_limit_health_per_minute: int = 20
 
     @field_validator("cors_origins", mode="before")
     @classmethod

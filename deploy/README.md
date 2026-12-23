@@ -101,7 +101,9 @@ would also need shared file storage, since uploads are on this server's disk
 
 - **Health checks:** `GET /health` (process is up), `GET /ready` (database,
   storage and live updates work; 503 otherwise) and `GET /health/cleanup`. Point
-  an uptime monitor at `/ready` and `/health/cleanup`.
+  an uptime monitor at `/ready` and `/health/cleanup`. They're public, and
+  share a limit of 20 requests a minute per IP (`429` beyond that), so check
+  every minute or so. Docker's own health check isn't counted.
 - **Cleanup** runs inside the API every 60 s: expired rows go in batches of 500,
   each its own short transaction with a 15 s statement timeout, and a run stops
   after 20 s (a backlog continues 5 s later), so it never slows requests down.

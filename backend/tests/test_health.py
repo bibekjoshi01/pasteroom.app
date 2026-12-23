@@ -49,3 +49,23 @@ def test_cors_rejects_unknown_origin(client: TestClient) -> None:
     response = client.get("/health", headers={"Origin": "https://evil.example"})
 
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_health_checks_share_a_rate_limit(client: TestClient) -> None:
+    # 20 a minute per IP across /health, /ready and /health/cleanup together.
+    paths = ["/health", "/ready", "/health/cleanup"]
+    for n in range(20):
+        assert client.get(paths[n % 3]).status_code == 200
+
+    blocked = client.get("/health")
+
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) > 0
+    assert client.get("/robots.txt").status_code == 200  # not a health check
+
+
+def test_containers_own_health_check_is_not_limited() -> None:
+    # Docker's HEALTHCHECK calls from 127.0.0.1 inside the container.
+    with TestClient(app, client=("127.0.0.1", 50000)) as local:
+        for _ in range(25):
+            assert local.get("/health").status_code == 200

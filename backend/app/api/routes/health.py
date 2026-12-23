@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import limit_health
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.realtime import StreamsUnavailable, get_hub
@@ -51,14 +52,14 @@ def robots() -> str:
     return "User-agent: *\nDisallow: /\n"
 
 
-@router.get("/health", response_model=HealthResponse)
+@router.get("/health", response_model=HealthResponse, dependencies=[limit_health()])
 def health() -> HealthResponse:
     """Liveness: the process is up. Deliberately does not touch the database,
     so a database outage doesn't make an orchestrator restart healthy servers."""
     return HealthResponse(status="ok", version=get_settings().app_version)
 
 
-@router.get("/ready", response_model=ReadyResponse)
+@router.get("/ready", response_model=ReadyResponse, dependencies=[limit_health()])
 async def ready(
     db: Annotated[AsyncSession, Depends(get_db)],
     storage: Annotated[LocalStorage, Depends(get_storage)],
@@ -86,6 +87,7 @@ async def ready(
     "/health/cleanup",
     response_model=CleanupResponse,
     responses={503: {"model": CleanupResponse, "description": "Cleanup is failing or stuck"}},
+    dependencies=[limit_health()],
 )
 def cleanup_health() -> JSONResponse:
     """For monitoring: 503 when the cleanup job keeps failing or hasn't succeeded
