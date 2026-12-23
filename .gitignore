@@ -16,3 +16,6 @@ Thumbs.db
 # Local env files anywhere in the repo
 .env
 .env.local
+
+# Deployment secrets
+deploy/.env

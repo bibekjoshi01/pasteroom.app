@@ -33,7 +33,7 @@ Browser ──HTTPS──► Next.js (static UI)
 - Creating or joining a room adds a **member** (a row in `room_members`) and returns
   a random **access token**; every room request sends it as
   `Authorization: Bearer <token>`. The database stores only the token's SHA-256
-  hash, so neither a database leak nor a leaked `SECRET_KEY` gives anyone access.
+  hash, so a database leak gives no one access.
 - Each member has an id and knows whether it created the room. Items record their
   author's member id, so anyone can delete their own items and the room's creator
   can delete any; the server enforces this (403 otherwise).
@@ -124,133 +124,127 @@ alembic upgrade head
 
 ## Deploying
 
-You need: a server (or two) that can run Python and Node.js, a PostgreSQL
-database, a domain, and **HTTPS** (browsers only allow clipboard access on
-secure pages).
+PasteRoom runs on **one Linux server with Docker Compose**. Everything is in
+[`deploy/`](deploy/):
 
-### Backend
+```
+Internet ──► Caddy :443 (automatic HTTPS) ─┬─ /api/*, /health, /ready ──► api (FastAPI, 2 workers)
+                                          └─ everything else ─────────► web (Next.js)
+             api ──► postgres (rooms, items, members) · redis (rate limits, live events)
+             api ──► uploads volume (file bytes)
+```
 
-Set these environment variables (see `backend/.env.example` for all of them):
+Only Caddy is reachable from outside. The site and the API share one domain, so
+there is no CORS and the browser makes no extra preflight requests.
+
+### First deploy
+
+1. **A server:** Ubuntu 24.04 (or similar) with 2 GB RAM and 40 GB disk is
+   plenty to start. Open only ports 22, 80 and 443 (e.g. `ufw allow OpenSSH`,
+   `ufw allow 80`, `ufw allow 443`, `ufw enable`).
+2. **DNS:** point an `A` record (and `AAAA` for IPv6) for your domain, and for
+   `www.`, at the server. Caddy needs this to get the certificate.
+3. **Docker:** install Docker Engine with the Compose plugin
+   (`curl -fsSL https://get.docker.com | sh`).
+4. **The code and settings:**
+
+   ```bash
+   git clone <this repository> /opt/pasteroom && cd /opt/pasteroom
+   cp deploy/.env.example deploy/.env
+   nano deploy/.env     # domain, two passwords (openssl rand -hex 32), contact email
+   ```
+
+5. **Start it:**
+
+   ```bash
+   docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
+   ```
+
+   Compose starts Postgres and Redis, runs the migrations once (`migrate`), then
+   the API, the web app and Caddy. Caddy gets the HTTPS certificate on the first
+   request. Check with:
+
+   ```bash
+   docker compose -f deploy/compose.yaml --env-file deploy/.env ps
+   curl https://pasteroom.app/ready
+   ```
+
+### Updating
+
+```bash
+cd /opt/pasteroom && git pull
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
+```
+
+Migrations run automatically before the new API starts; if one fails, the old
+version keeps running. On restart, uvicorn gives open requests and live streams
+30 s to finish; browsers reconnect by themselves.
+
+`CONTACT_EMAIL` and the domain are baked into the web app at build time, so
+change them in `deploy/.env` and run the same command to rebuild.
+
+### Settings
+
+`deploy/.env` holds everything that differs per server:
 
 | Variable | Example |
 |---|---|
-| `ENVIRONMENT` | `production` |
-| `DATABASE_URL` | `postgresql+asyncpg://user:pass@db-host:5432/pasteroom` |
-| `SECRET_KEY` | output of `python -c 'import secrets; print(secrets.token_urlsafe(48))'` |
-| `REDIS_URL` | `redis://:password@redis-host:6379/0` (use `rediss://` for TLS) |
-| `CORS_ORIGINS` | `https://pasteroom.app` |
-| `STORAGE_DIR` | `/var/lib/pasteroom/uploads` (persistent disk) |
+| `SITE_ADDRESS` | `pasteroom.app` (the domain Caddy serves) |
+| `SITE_URL` | `https://pasteroom.app` |
+| `POSTGRES_PASSWORD`, `REDIS_PASSWORD` | `openssl rand -hex 32` each |
+| `CONTACT_EMAIL` | shown on the Privacy and Terms pages |
+| `API_WORKERS` | `2` (API processes; raise with CPU cores) |
 
-Quotas (`MAX_ROOM_ITEMS`, `MAX_ROOM_BYTES`, `MIN_FREE_DISK_BYTES`), pool sizes and
-timeouts have sensible defaults; see `.env.example`.
+The API's other settings (quotas, rate limits, timeouts) have production
+defaults; see `backend/.env.example`. The API **refuses to start** in production
+if `DEBUG=true`, if rate limiting is off, or if `REDIS_URL` is missing. There is
+no signing key to manage: room keys are random and checked against their hashes.
 
-The app **refuses to start** outside development if `SECRET_KEY` is weak, if
-`DEBUG=true`, or if rate limiting is switched off. It also checks at startup that
-`STORAGE_DIR` is writable.
+### What runs where
 
-```bash
-pip install -r requirements.txt
-alembic upgrade head          # run on every deploy, before starting the new version
-uvicorn app.main:app --host 127.0.0.1 --port 8000 \
-  --proxy-headers --forwarded-allow-ips=127.0.0.1 \
-  --timeout-graceful-shutdown 30 --no-server-header
-```
+- **Caddy** terminates HTTPS (Let's Encrypt, renewed automatically), adds HSTS,
+  compresses pages, caps request bodies (105 MB for the API, 1 MB elsewhere), and
+  passes live-update streams through without buffering. It keeps no access log.
+- **api**: uvicorn with `API_WORKERS` processes, non-root, behind Caddy only, so
+  it trusts Caddy's `X-Forwarded-For` and rate limits see real visitor IPs.
+- **migrate**: runs `alembic upgrade head` and exits; the API waits for it.
+- **postgres**: data in the `postgres` volume. **redis**: password-protected, in
+  memory only, nothing saved to disk (nothing in it needs to survive).
+- **Logs**: every container's log is rotated at 10 MB, 5 files.
 
-`--proxy-headers` matters: rate limits are per client IP, and without it every
-request appears to come from Nginx.
+Redis keeps rate-limit counters (shared by all API processes) and carries live
+updates between them. If it goes down, rate limits fall back to each process's
+own counts, live streams close until it's back (browsers fall back to plain
+requests), and `/ready` returns 503.
 
-Live updates are long-lived responses. In Nginx, don't buffer them and let them
-stay open longer than the 15-second keep-alive pings:
-
-```nginx
-location /api/ {
-    proxy_pass http://127.0.0.1:8000;
-    proxy_http_version 1.1;
-    proxy_set_header Connection "";
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_buffering off;          # the API also sends X-Accel-Buffering: no
-    proxy_read_timeout 1h;
-    client_max_body_size 101m;
-}
-```
-
-Each stream ends after 15 minutes and the client reconnects at once, so
-connections spread out across servers after scaling or a deploy. On shutdown,
-uvicorn waits up to `--timeout-graceful-shutdown` for open requests (streams
-included) and then closes them; browsers reconnect to the new process.
-`/ready` returns 503 if the realtime listener isn't connected.
-
-**Redis is required outside development** (`REDIS_URL`; the app refuses to start
-without it). It holds the rate-limit counters, shared by every process and kept
-across restarts, and carries live updates between processes. Everything in it
-is short-lived: rooms and items live in Postgres. If Redis goes down:
-
-- rate limits fall back to each process's own counts (still on, just per
-  process), and a warning is logged;
-- live streams close and can't reopen until it's back; browsers keep their
-  rooms up to date with plain requests meanwhile, then resync;
-- `/ready` returns 503, so a load balancer can route around the instance.
-
-Any Redis 6+ works (a small managed instance is plenty). Keys start with
-`pasteroom:` and connections are named `pasteroom`, so a shared Redis stays tidy.
-
-With Redis you can run **several processes** on one server, e.g. `--workers 4`.
-Several *servers* also need shared file storage, since uploads are on this
-server's disk (swap `LocalStorage` for an S3-compatible store). Cleanup is
-already safe with several processes: a database lock lets only one run it at a time.
-
-Run it under systemd so it starts on boot and restarts on failure:
-
-```ini
-# /etc/systemd/system/pasteroom-api.service
-[Unit]
-Description=PasteRoom API
-After=network-online.target postgresql.service redis-server.service
-
-[Service]
-User=pasteroom
-WorkingDirectory=/opt/pasteroom/backend
-EnvironmentFile=/opt/pasteroom/backend/.env
-ExecStart=/opt/pasteroom/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1 --timeout-graceful-shutdown 30 --no-server-header
-Restart=always
-RestartSec=3
-NoNewPrivileges=true
-ProtectSystem=strict
-ReadWritePaths=/var/lib/pasteroom/uploads
-
-[Install]
-WantedBy=multi-user.target
-```
+The API can run as several processes on this one server. Several *servers*
+would also need shared file storage, since uploads are on this server's disk
+(swap `LocalStorage` for an S3-compatible store).
 
 ### Operating it
 
-- **Health checks:** `GET /health` (process is up) and `GET /ready` (database
-  answers and storage is writable; 503 otherwise). Point uptime monitoring at `/ready`.
+- **Health checks:** `GET /health` (process is up), `GET /ready` (database,
+  storage and live updates work; 503 otherwise) and `GET /health/cleanup`. Point
+  an uptime monitor at `/ready` and `/health/cleanup`.
 - **Cleanup** runs inside the API every 60 s: expired rows go in batches of 500,
   each its own short transaction with a 15 s statement timeout, and a run stops
   after 20 s (a backlog continues 5 s later), so it never slows requests down.
   Orphaned files are swept every 30 min. Advisory locks keep it to one process
   at a time. A failing run is retried next round; after 3 failures in a row it
   logs an error, and `GET /health/cleanup` returns 503 (it also does if no run has
-  succeeded for 10 minutes). Add that URL to your uptime monitor. `/ready` reports
-  the cleanup state but stays 200, so a cleanup problem never takes a working
-  server out of rotation.
-- **Logs** go to stdout (`journalctl -u pasteroom-api`). Every response has an
-  `X-Request-ID`; unexpected errors are logged with it, and users see it as
-  "Ref: …" in the error message, so a reported problem can be found in the logs.
-- **Backups:** nothing needs backing up. Every room deletes itself within 24 hours.
+  succeeded for 10 minutes). `/ready` reports the cleanup state but stays 200, so
+  a cleanup problem never takes a working server out of rotation.
+- **Logs:** `docker compose -f deploy/compose.yaml --env-file deploy/.env logs -f api`.
+  Every response has an `X-Request-ID`; unexpected errors are logged with it, and
+  users see it as "Ref: …" in the error message, so a reported problem can be
+  found in the logs.
+- **Backups:** nothing needs backing up. Every room deletes itself within 24
+  hours, and the Privacy Policy promises there are no backups of room contents.
 - **Disk:** uploads stop (with a clear message) before the disk fills, and
   cleanup also removes upload folders left behind by crashes.
 
-### Frontend
+### Trying the production setup locally
 
-The API address and the site's own address are baked in at build time (the
-site address makes link previews in chats show the right image):
-
-```bash
-NEXT_PUBLIC_API_BASE_URL=https://api.pasteroom.app \
-NEXT_PUBLIC_SITE_URL=https://pasteroom.app npm run build
-npm start                             # serves on port 3000
-```
+With Docker running, use another env file with `SITE_ADDRESS=localhost`,
+`SITE_URL=https://localhost:8443`, `HTTP_PORT=8080` and `HTTPS_PORT=8443`, then
+open <https://localhost:8443> (Caddy uses a local, self-signed certificate).

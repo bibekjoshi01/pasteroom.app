@@ -1,0 +1,11 @@
+# Only the app, migrations and requirements go into the image.
+.env
+.env.*
+!.env.example
+.venv
+venv
+media
+tests
+.pytest_cache
+**/__pycache__
+*.pyc
