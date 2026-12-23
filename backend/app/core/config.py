@@ -41,8 +41,8 @@ class Settings(BaseSettings):
     # NoDecode lets us accept a plain comma-separated string instead of JSON.
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
 
-    # Uploaded files are stored on disk under this directory.
-    storage_dir: str = "./data/uploads"
+    # Uploaded files are stored on disk under this directory (git-ignored).
+    storage_dir: str = "./media"
     max_upload_bytes: int = 100 * 1024 * 1024  # 100 MB per file
     # Per-room caps, so one room can't fill the disk or grow without bound.
     max_room_items: int = 500
