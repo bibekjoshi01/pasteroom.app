@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +25,12 @@ class ReadyResponse(BaseModel):
     status: Literal["ready"]
     database: Literal["ok"]
     storage: Literal["ok"]
+
+
+@router.get("/robots.txt", response_class=PlainTextResponse, include_in_schema=False)
+def robots() -> str:
+    """For when the API has its own host (api.pasteroom.app): nothing here is for crawlers."""
+    return "User-agent: *\nDisallow: /\n"
 
 
 @router.get("/health", response_model=HealthResponse)

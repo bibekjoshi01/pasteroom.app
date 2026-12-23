@@ -121,6 +121,8 @@ class ResponseHeadersMiddleware:
                     b"x-content-type-options": b"nosniff",
                     b"x-frame-options": b"DENY",
                     b"referrer-policy": b"no-referrer",
+                    # The API is data, not pages: keep it (and shared files) out of search results.
+                    b"x-robots-tag": b"noindex, nofollow",
                     b"x-request-id": request_id.encode("latin-1"),
                 }
                 headers += [(k, v) for k, v in defaults.items() if k not in present]

@@ -112,3 +112,9 @@ dialog[open]::backdrop {
     animation: none;
   }
 }
+
+/* A saved room is about to be restored: keep the server-rendered home screen
+   hidden until the app has booted, so it does not flash before the room. */
+[data-restoring] [data-home] {
+  visibility: hidden;
+}

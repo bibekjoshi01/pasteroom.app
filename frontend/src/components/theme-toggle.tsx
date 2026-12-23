@@ -1,20 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 
 import { MoonIcon, SunIcon } from "./icons";
 import { btnIcon } from "./ui";
 
 const STORAGE_KEY = "pasteroom.theme";
 
-/**
- * The "dark" class on <html> is the single source of truth. The inline script in
- * layout.tsx sets it before first paint; this button flips it and remembers the choice.
- * Only rendered in the browser (the app is loaded with ssr: false), so reading
- * `document` during the first render is safe.
- */
+// The "dark" class on <html> is the single source of truth. The inline script in
+// layout.tsx sets it before first paint; this button flips it and remembers the choice.
+function subscribe(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  return () => observer.disconnect();
+}
+const isDark = () => document.documentElement.classList.contains("dark");
+// The server can't know the theme; React swaps in the real value right after hydration.
+const serverIsDark = () => false;
+
 export function ThemeToggle() {
-  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
+  const dark = useSyncExternalStore(subscribe, isDark, serverIsDark);
 
   function toggle() {
     const next = !dark;
@@ -24,7 +29,6 @@ export function ThemeToggle() {
     } catch {
       /* storage blocked: the theme still changes, it just isn't remembered */
     }
-    setDark(next);
   }
 
   const label = dark ? "Switch to Light Theme" : "Switch to Dark Theme";

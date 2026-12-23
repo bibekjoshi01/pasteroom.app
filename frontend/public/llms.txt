@@ -1,0 +1,21 @@
+# PasteRoom
+
+> PasteRoom is a free online clipboard and temporary file sharing tool for moving text, code, links, and files between a person's devices.
+
+## What it is for
+
+- Copy a code snippet from a computer to a phone.
+- Move notes, links, and text between devices.
+- Transfer files up to 100 MB between devices (files are downloaded on the other device).
+- Share with a room code or link, without creating an account.
+
+## How it works
+
+Create a temporary room, open that room on another device with its short code or link, then add text or files. Rooms can be public or password-protected. Content is encrypted in transit (HTTPS) but is not end-to-end encrypted. A room and its contents expire automatically; room expiry can be set from 5 minutes up to 12 hours.
+
+## Public pages
+
+- Homepage: /
+- Sitemap: /sitemap.xml
+
+PasteRoom is designed for temporary device-to-device sharing. Do not treat temporary rooms as permanent storage.

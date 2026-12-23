@@ -20,21 +20,33 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://pasteroom.app";
-const DESCRIPTION = "Share text, code and files across your devices in seconds. No sign-up, and everything deletes itself.";
+const DESCRIPTION =
+  "A free online clipboard for sharing text, code, links, and files between your devices. Create a temporary room, open it anywhere, and everything auto-deletes.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL), // makes the preview image URL absolute
-  title: { default: "PasteRoom: Your Clipboard, On Every Device", template: "%s · PasteRoom" },
+  title: { default: "PasteRoom – Share Text, Code & Files Between Devices", template: "%s · PasteRoom" },
   description: DESCRIPTION,
   applicationName: "PasteRoom",
+  category: "utilities",
+  alternates: { canonical: "/" },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 },
+  },
   openGraph: {
     type: "website",
     siteName: "PasteRoom",
     url: "/",
-    title: "PasteRoom: Your Clipboard, On Every Device",
+    title: "PasteRoom – Share Text, Code & Files Between Devices",
     description: DESCRIPTION,
   },
-  twitter: { card: "summary_large_image" },
+  twitter: {
+    card: "summary_large_image",
+    title: "PasteRoom – Share Text, Code & Files Between Devices",
+    description: DESCRIPTION,
+  },
 };
 
 // Colors the browser's address bar on phones to match the page.
@@ -47,7 +59,7 @@ export const viewport: Viewport = {
 
 // Runs before the first paint so dark-theme users never see a white flash.
 // Uses the saved choice if there is one, otherwise the operating system setting.
-const themeScript = `(function(){try{var t=localStorage.getItem("pasteroom.theme");var d=t?t==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;if(d)document.documentElement.classList.add("dark")}catch(e){}})()`;
+const themeScript = `(function(){try{var t=localStorage.getItem("pasteroom.theme");var d=t?t==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;if(d)document.documentElement.classList.add("dark")}catch(e){}try{var s=JSON.parse(sessionStorage.getItem("pasteroom.session")||"null");if(s&&s.room&&s.room.expiresAt>Date.now())document.documentElement.setAttribute("data-restoring","")}catch(e){}})()`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

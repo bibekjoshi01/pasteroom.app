@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { api, ApiError, type Session } from "@/lib/api";
 import { isValidCode, normalizeCode } from "@/lib/code";
@@ -97,8 +97,26 @@ function messageOf(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
 }
 
+type Boot = ReturnType<typeof createBootState>;
+
+const noopSubscribe = () => () => {};
+
+/** What the server renders with: no storage, no URL, nobody in a room yet. */
+const SERVER_BOOT: Boot = {
+  now: 0,
+  device: "",
+  origin: "",
+  roomExpiryMs: DEFAULT_SETTINGS.roomExpiryMs,
+  session: null,
+  linkedCode: null,
+};
+
 export function useShareState() {
-  const [boot] = useState(createBootState);
+  // The homepage is rendered on the server (search engines read it, and it
+  // paints sooner), so the first render must match the server's: browser-only
+  // state is read right after hydration instead.
+  const [boot, setBoot] = useState<Boot>(SERVER_BOOT);
+  const [booted, setBooted] = useState(false);
   const [now, setNow] = useState(boot.now);
   const [roomExpiryMs, setRoomExpiryMs] = useState(boot.roomExpiryMs);
   const [session, setSession] = useState<Session | null>(boot.session);
@@ -106,6 +124,23 @@ export function useShareState() {
   const [loaded, setLoaded] = useState(false);
   const [offline, setOffline] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // False while hydrating (the server snapshot), true once the browser renders on its own.
+  const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  if (hydrated && !booted) {
+    // Adjusting state during render: React re-renders straight away, before paint.
+    const browser = createBootState();
+    setBoot(browser);
+    setNow(browser.now);
+    setRoomExpiryMs(browser.roomExpiryMs);
+    setSession(browser.session);
+    setBooted(true);
+  }
+
+  useEffect(() => {
+    // Set before first paint by layout.tsx when a saved room is being restored.
+    if (booted) document.documentElement.removeAttribute("data-restoring");
+  }, [booted]);
 
   // Tick so countdowns move and an expired room closes on time.
   useEffect(() => {
@@ -120,11 +155,12 @@ export function useShareState() {
   // Keep the address bar shareable: /?room=code while inside a room.
   const activeCode = room?.code ?? null;
   useEffect(() => {
+    if (!booted) return; // don't drop ?room= before it has been read
     const url = new URL(window.location.href);
     if (activeCode) url.searchParams.set("room", activeCode);
     else url.searchParams.delete("room");
     window.history.replaceState(null, "", url);
-  }, [activeCode]);
+  }, [activeCode, booted]);
 
   function endSession(message: string | null) {
     saveSession(null);
@@ -317,6 +353,7 @@ export function useShareState() {
   }
 
   return {
+    booted,
     now,
     device: boot.device,
     origin: boot.origin,

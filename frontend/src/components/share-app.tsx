@@ -1,10 +1,15 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useShareState } from "@/hooks/use-share-state";
 import { HomeScreen } from "./home-screen";
 import { RoomView } from "./room-view";
 
-export default function ShareApp() {
+/**
+ * Server-rendered as the home screen, so crawlers and first paint get the real
+ * headline and content. `children` (the guide and FAQ) only show on the home screen.
+ */
+export default function ShareApp({ children }: { children?: ReactNode }) {
   const state = useShareState();
 
   if (!state.room) {
@@ -16,7 +21,9 @@ export default function ShareApp() {
         dismissNotice={state.dismissNotice}
         createRoom={state.createRoom}
         joinRoom={state.joinRoom}
-      />
+      >
+        {children}
+      </HomeScreen>
     );
   }
   return <RoomView state={state} room={state.room} />;

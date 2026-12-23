@@ -172,6 +172,13 @@ def test_responses_carry_security_and_no_cache_headers(client: TestClient, make_
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
     assert len(response.headers["x-request-id"]) == 16
+    assert response.headers["x-robots-tag"] == "noindex, nofollow"
+
+
+def test_robots_txt_keeps_crawlers_off_the_api(client: TestClient) -> None:
+    response = client.get("/robots.txt")
+    assert response.status_code == 200
+    assert response.text == "User-agent: *\nDisallow: /\n"
 
 
 def test_request_id_is_echoed_when_sane(client: TestClient) -> None:
