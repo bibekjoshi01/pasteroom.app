@@ -59,7 +59,7 @@ export const viewport: Viewport = {
 
 // Runs before the first paint so dark-theme users never see a white flash.
 // Uses the saved choice if there is one, otherwise the operating system setting.
-const themeScript = `(function(){try{var t=localStorage.getItem("pasteroom.theme");var d=t?t==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;if(d)document.documentElement.classList.add("dark")}catch(e){}try{var s=JSON.parse(sessionStorage.getItem("pasteroom.session")||"null");if(s&&s.room&&s.room.expiresAt>Date.now())document.documentElement.setAttribute("data-restoring","")}catch(e){}})()`;
+const themeScript = `(function(){try{var t=localStorage.getItem("pasteroom.theme");var d=t?t==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;if(d)document.documentElement.classList.add("dark")}catch(e){}try{var n=Date.now(),c=new URLSearchParams(location.search).get("room"),s=JSON.parse(sessionStorage.getItem("pasteroom.session")||"null"),r=JSON.parse(localStorage.getItem("pasteroom.rooms")||"{}")||{};c=c&&c.toLowerCase().replace(/\\s/g,"");var k=c&&r[c]&&r[c].session;if((s&&s.room&&s.room.expiresAt>n&&(!c||s.room.code===c))||(k&&k.room&&k.room.expiresAt>n))document.documentElement.setAttribute("data-restoring","")}catch(e){}})()`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

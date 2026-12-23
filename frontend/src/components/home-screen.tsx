@@ -5,12 +5,26 @@ import Link from "next/link";
 
 import type { ShareState } from "@/hooks/use-share-state";
 import { CreateRoomDialog } from "./create-room-dialog";
-import { ArrowRightIcon, EnterIcon, PlusIcon } from "./icons";
+import { timeLeft } from "@/lib/format";
+import type { RoomInfo } from "@/lib/types";
+import { ArrowRightIcon, CloseIcon, EnterIcon, LockIcon, PlusIcon } from "./icons";
 import { JoinRoomDialog } from "./join-room-dialog";
 import { Logo, LogoMark } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
 
-type Props = Pick<ShareState, "roomExpiryMs" | "linkedCode" | "notice" | "dismissNotice" | "createRoom" | "joinRoom"> & {
+type Props = Pick<
+  ShareState,
+  | "now"
+  | "roomExpiryMs"
+  | "linkedCode"
+  | "notice"
+  | "dismissNotice"
+  | "createRoom"
+  | "joinRoom"
+  | "remembered"
+  | "continueRoom"
+  | "forgetRoom"
+> & {
   /** Server-rendered sections shown below the hero (guide, FAQ). */
   children?: ReactNode;
 };
@@ -70,7 +84,75 @@ function ActionTile({
   );
 }
 
-export function HomeScreen({ roomExpiryMs, linkedCode, notice, dismissNotice, createRoom, joinRoom, children }: Props) {
+/** Rooms this browser is still in: one click back, or ✕ to forget (shared computers). */
+function ContinueList({
+  rooms,
+  now,
+  onContinue,
+  onForget,
+}: {
+  rooms: RoomInfo[];
+  now: number;
+  onContinue: (code: string) => void;
+  onForget: (code: string) => void;
+}) {
+  if (rooms.length === 0) return null;
+  return (
+    <section aria-label="Your Rooms" className="mt-6">
+      <ul className="flex flex-col gap-2">
+        {rooms.slice(0, 3).map((room) => (
+          <li
+            key={room.code}
+            className="flex items-center gap-1 rounded-2xl border border-line bg-surface p-1.5 pl-1.5 transition hover:border-ink/25"
+          >
+            <button
+              type="button"
+              onClick={() => onContinue(room.code)}
+              className="group flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-left"
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent-text">
+                <EnterIcon className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5 text-sm font-semibold">
+                  <span className="truncate">Continue in “{room.name}”</span>
+                  {room.isProtected && <LockIcon className="size-3.5 shrink-0 text-muted" />}
+                </span>
+                <span className="block text-xs text-muted">
+                  <span className="font-mono">{room.code}</span> · {timeLeft(room.expiresAt, now)} left
+                </span>
+              </span>
+              <ArrowRightIcon className="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onForget(room.code)}
+              aria-label={`Forget “${room.name}” on This Device`}
+              title="Forget on This Device"
+              className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-muted transition hover:bg-ink/5 hover:text-ink"
+            >
+              <CloseIcon className="size-4" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function HomeScreen({
+  now,
+  roomExpiryMs,
+  linkedCode,
+  notice,
+  dismissNotice,
+  createRoom,
+  joinRoom,
+  remembered,
+  continueRoom,
+  forgetRoom,
+  children,
+}: Props) {
   // Opening a shared link (/?room=code) lands here with the Join prompt ready.
   // The code is only known once the browser state loads, so open it when it arrives
   // (state adjusted during render, as React recommends, rather than in an effect).
@@ -143,6 +225,8 @@ export function HomeScreen({ roomExpiryMs, linkedCode, notice, dismissNotice, cr
               onClick={() => setDialog("join")}
             />
           </div>
+
+          <ContinueList rooms={remembered} now={now} onContinue={continueRoom} onForget={forgetRoom} />
 
           <ol className="mt-14 grid gap-8 border-t border-line pt-8 sm:grid-cols-3">
             {STEPS.map(([title, text], i) => (

@@ -8,6 +8,7 @@ import { Composer } from "./composer";
 import { ArrowLeftIcon, InfoIcon, LockIcon } from "./icons";
 import { ItemList } from "./item-list";
 import { Modal } from "./modal";
+import { PresenceBadge } from "./presence-badge";
 import { RoomInfoCard } from "./room-info-card";
 import { ScrollToTop } from "./scroll-to-top";
 import { ThemeToggle } from "./theme-toggle";
@@ -17,12 +18,14 @@ export function RoomView({ state, room }: { state: ShareState; room: RoomInfo })
   // Small screens: room info lives behind the header's (i) button instead of
   // at the bottom of a long list of items.
   const [infoOpen, setInfoOpen] = useState(false);
+  const status = state.offline ? "offline" : state.loaded ? "online" : "connecting";
+  const you = { name: state.device, status } as const;
 
   return (
     <div className="flex flex-1 flex-col">
       <header className="sticky top-0 z-10 border-b border-line bg-paper/80 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-5 py-3">
-          <button type="button" onClick={state.leaveRoom} aria-label="Leave Room" title="Leave Room" className={btnIcon}>
+          <button type="button" onClick={state.goHome} aria-label="Back to Home" title="Back to Home" className={btnIcon}>
             <ArrowLeftIcon />
           </button>
           <h1 className="flex min-w-0 flex-1 items-center gap-2 font-display text-xl font-bold tracking-tight">
@@ -31,6 +34,7 @@ export function RoomView({ state, room }: { state: ShareState; room: RoomInfo })
               <LockIcon className="size-4 shrink-0 text-muted" />
             )}
           </h1>
+          <PresenceBadge name={state.device} status={status} />
           <button
             type="button"
             onClick={() => setInfoOpen(true)}
@@ -63,13 +67,13 @@ export function RoomView({ state, room }: { state: ShareState; room: RoomInfo })
           />
         </main>
         <aside className="hidden lg:sticky lg:top-24 lg:block">
-          <RoomInfoCard room={room} origin={state.origin} />
+          <RoomInfoCard room={room} origin={state.origin} you={you} onLeave={state.leaveRoom} />
         </aside>
       </div>
       <ScrollToTop />
       {infoOpen && (
         <Modal title={room.name} onClose={() => setInfoOpen(false)}>
-          <RoomInfoCard room={room} origin={state.origin} bare />
+          <RoomInfoCard room={room} origin={state.origin} you={you} onLeave={state.leaveRoom} bare />
         </Modal>
       )}
     </div>

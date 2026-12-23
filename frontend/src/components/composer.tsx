@@ -4,13 +4,25 @@ import { useEffect, useRef, useState } from "react";
 
 import { MAX_FILE_BYTES } from "@/lib/config";
 import { formatBytes } from "@/lib/format";
-import { ArrowRightIcon, PaperclipIcon } from "./icons";
+import type { UploadState } from "@/hooks/use-share-state";
+import { ArrowRightIcon, CloseIcon, FileIcon, PaperclipIcon } from "./icons";
 import { btnPrimary, btnSmall, card } from "./ui";
+import { UploadProgress, type UploadView } from "./upload-progress";
 
 type Props = {
   onShareText: (text: string) => Promise<string | null>;
-  onShareFiles: (files: File[], onProgress?: (name: string | null) => void) => Promise<string | null>;
+  onShareFiles: (
+    files: File[],
+    onProgress?: (upload: UploadState | null) => void,
+    signal?: AbortSignal,
+  ) => Promise<{ shared: File[]; error: string | null }>;
 };
+
+/** Same file picked twice (or pasted again) shouldn't be queued twice. */
+const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
+
+/** Speed is averaged over this window, so the number is steady but still follows changes. */
+const SPEED_WINDOW_MS = 3000;
 
 /** One place to share anything: type or paste text, paste a screenshot, attach or drop files. */
 export function Composer({ onShareText, onShareFiles }: Props) {
@@ -18,8 +30,24 @@ export function Composer({ onShareText, onShareFiles }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [sending, setSending] = useState(false);
-  const [uploading, setUploading] = useState<string | null>(null);
+  // Files wait here until Share: picking, dropping or pasting never sends by itself.
+  const [pending, setPending] = useState<File[]>([]);
+  const [upload, setUpload] = useState<UploadView | null>(null);
+  const uploading = upload !== null;
   const fileInput = useRef<HTMLInputElement>(null);
+  const controller = useRef<AbortController | null>(null);
+  const samples = useRef<{ at: number; sent: number }[]>([]);
+
+  // Leaving the room (unmounting) stops an upload in flight.
+  useEffect(() => () => controller.current?.abort(), []);
+
+  // Closing or reloading the tab mid-upload would lose it: ask first.
+  useEffect(() => {
+    if (!uploading) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [uploading]);
 
   // Errors are momentary: clear them after a few seconds.
   useEffect(() => {
@@ -28,19 +56,69 @@ export function Composer({ onShareText, onShareFiles }: Props) {
     return () => clearTimeout(id);
   }, [error]);
 
-  async function submit() {
-    if (sending || !text.trim()) return;
-    setSending(true);
-    const result = await onShareText(text);
-    setSending(false);
-    setError(result);
-    if (result === null) setText("");
-  }
+  const hasText = text.trim().length > 0;
+  const canShare = (hasText || pending.length > 0) && !sending && !uploading;
 
-  async function shareFiles(files: FileList | File[] | null) {
+  /** Queue files for the next Share. Oversized ones are refused right away. */
+  function addFiles(files: FileList | File[] | null) {
     if (!files || files.length === 0) return;
     const list = [...files]; // copy now: the FileList is cleared when the input resets
-    setError(await onShareFiles(list, setUploading));
+    const tooBig = list.filter((f) => f.size > MAX_FILE_BYTES);
+    if (tooBig.length) {
+      setError(`${tooBig.map((f) => f.name).join(", ")}: over the ${formatBytes(MAX_FILE_BYTES)} limit.`);
+    }
+    setPending((queued) => {
+      const seen = new Set(queued.map(fileKey));
+      return [...queued, ...list.filter((f) => f.size <= MAX_FILE_BYTES && !seen.has(fileKey(f)))];
+    });
+  }
+
+  function removePending(file: File) {
+    setPending((queued) => queued.filter((f) => f !== file));
+  }
+
+  /** Share sends everything in the composer: the text first, then the files. */
+  async function submit() {
+    if (!canShare) return;
+    setError(null);
+    const files = pending;
+    if (hasText) {
+      const sent = text;
+      setSending(true);
+      const result = await onShareText(sent);
+      setSending(false);
+      if (result !== null) return setError(result); // keep the files queued too
+      // Only clear what was sent: anything typed meanwhile stays.
+      setText((current) => (current === sent ? "" : current));
+    }
+    if (files.length > 0) await uploadFiles(files);
+  }
+
+  function trackProgress(state: UploadState | null) {
+    if (state === null) return setUpload(null);
+    // Measure speed from recent samples only (older ones fall out of the window).
+    const at = performance.now();
+    const recent = [...samples.current.filter((s) => at - s.at <= SPEED_WINDOW_MS), { at, sent: state.sent }];
+    samples.current = recent;
+    const first = recent[0];
+    const elapsed = (at - first.at) / 1000;
+    const speed = elapsed >= 0.5 ? (state.sent - first.sent) / elapsed : null;
+    setUpload({ ...state, speed });
+  }
+
+  async function uploadFiles(files: File[]) {
+    if (controller.current) return;
+    controller.current = new AbortController();
+    samples.current = [];
+    try {
+      const { shared, error } = await onShareFiles(files, trackProgress, controller.current.signal);
+      // What went through leaves the tray; failed or cancelled files stay, ready to retry.
+      setPending((queued) => queued.filter((f) => !shared.includes(f)));
+      setError(error);
+    } finally {
+      controller.current = null;
+      setUpload(null);
+    }
   }
 
   return (
@@ -56,7 +134,7 @@ export function Composer({ onShareText, onShareFiles }: Props) {
       onDrop={(e) => {
         e.preventDefault();
         setDragging(false);
-        void shareFiles(e.dataTransfer.files);
+        addFiles(e.dataTransfer.files);
       }}
       className={`${card} relative p-2 shadow-sm transition focus-within:border-accent focus-within:ring-4 focus-within:ring-accent/15 ${dragging ? "border-accent ring-4 ring-accent/20" : ""}`}
     >
@@ -71,36 +149,74 @@ export function Composer({ onShareText, onShareFiles }: Props) {
         placeholder="Paste or type anything to share…"
         onChange={(e) => setText(e.target.value)}
         onPaste={(e) => {
-          // Pasting a screenshot or copied file shares it directly.
+          // Pasting a screenshot or copied file adds it to the tray (sent on Share).
           if (e.clipboardData.files.length > 0) {
             e.preventDefault();
-            void shareFiles(e.clipboardData.files);
+            addFiles(e.clipboardData.files);
           }
         }}
         className="block min-h-32 w-full resize-y bg-transparent px-4 pb-2 pt-4 font-mono text-[15px] leading-relaxed outline-hidden placeholder:font-sans placeholder:text-muted/80"
       />
 
+      {upload ? (
+        <UploadProgress upload={upload} onCancel={() => controller.current?.abort()} />
+      ) : (
+        pending.length > 0 && (
+          <ul aria-label="Files to Share" className="mx-2 mb-2 flex flex-wrap gap-2">
+            {pending.map((file) => (
+              <li
+                key={fileKey(file)}
+                className="flex max-w-full items-center gap-2 rounded-xl border border-line bg-paper/60 py-1.5 pl-2 pr-1"
+              >
+                <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent-text">
+                  <FileIcon className="size-4" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block max-w-[14rem] truncate text-xs font-medium" title={file.name}>
+                    {file.name}
+                  </span>
+                  <span className="block text-[11px] text-muted">{formatBytes(file.size)}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removePending(file)}
+                  aria-label={`Remove ${file.name}`}
+                  title="Remove"
+                  className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-full text-muted transition hover:bg-ink/5 hover:text-ink"
+                >
+                  <CloseIcon className="size-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+
       <div className="flex items-center gap-3 border-t border-line px-2 pb-1 pt-2">
         <button
           type="button"
           onClick={() => fileInput.current?.click()}
-          disabled={uploading !== null}
+          disabled={uploading}
           className={btnSmall}
         >
           <PaperclipIcon /> Attach Files
         </button>
-        {uploading !== null ? (
-          <p role="status" className="min-w-0 flex-1 truncate text-xs font-medium text-accent-text">
-            Uploading {uploading}…
-          </p>
-        ) : (
-          <p className="hidden flex-1 text-xs text-muted sm:block">
-            Or drop files here (up to {formatBytes(MAX_FILE_BYTES)})
-          </p>
-        )}
-        {uploading === null && <span className="flex-1 sm:hidden" />}
-        <button type="button" onClick={() => void submit()} disabled={!text.trim() || sending} className={btnPrimary}>
-          {sending ? "Sharing…" : "Share"} <ArrowRightIcon />
+        <p className="hidden flex-1 text-xs text-muted sm:block">
+          {uploading
+            ? "Uploading…"
+            : pending.length > 0
+              ? "Click Share to send. Add more or remove any first."
+              : `Or drop files here (up to ${formatBytes(MAX_FILE_BYTES)})`}
+        </p>
+        <span className="flex-1 sm:hidden" />
+        <button type="button" onClick={() => void submit()} disabled={!canShare} className={btnPrimary}>
+          {sending ? "Sharing…" : uploading ? "Uploading…" : "Share"}
+          {!sending && !uploading && pending.length > 0 && (
+            <span className="rounded-full bg-accent-ink/20 px-1.5 text-xs tabular-nums">
+              {pending.length} {pending.length === 1 ? "File" : "Files"}
+            </span>
+          )}
+          <ArrowRightIcon />
         </button>
       </div>
 
@@ -112,7 +228,7 @@ export function Composer({ onShareText, onShareFiles }: Props) {
 
       {dragging && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-2xl bg-surface/90 font-display text-xl font-bold text-accent-text">
-          Drop to Share
+          Drop to Add
         </div>
       )}
 
@@ -122,7 +238,7 @@ export function Composer({ onShareText, onShareFiles }: Props) {
         multiple
         className="hidden"
         onChange={(e) => {
-          void shareFiles(e.target.files);
+          addFiles(e.target.files);
           e.target.value = ""; // allow choosing the same file again
         }}
       />

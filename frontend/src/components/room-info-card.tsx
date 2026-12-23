@@ -5,11 +5,16 @@ import { useEffect, useState, type ReactNode } from "react";
 import { formatCountdown, formatDateTime } from "@/lib/format";
 import type { RoomInfo } from "@/lib/types";
 import { CheckIcon, ClockIcon, CopyIcon, GlobeIcon, LockIcon } from "./icons";
+import { LABEL, LiveDot, type Status } from "./presence-badge";
 import { btnSmall, card } from "./ui";
 
 type Props = {
   room: RoomInfo;
   origin: string;
+  /** Your name in this room and whether you're connected. */
+  you: { name: string; status: Status };
+  /** Leave for good on this browser (forgets your identity in the room). */
+  onLeave: () => void;
   /** Without the card frame, for showing inside a dialog on small screens. */
   bare?: boolean;
 };
@@ -33,8 +38,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function RoomInfoCard({ room, origin, bare = false }: Props) {
+export function RoomInfoCard({ room, origin, you, onLeave, bare = false }: Props) {
   const now = useSecondClock();
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
 
   async function copy(kind: "code" | "link", value: string) {
@@ -68,6 +74,10 @@ export function RoomInfoCard({ room, origin, bare = false }: Props) {
       </div>
 
       <dl className="mt-5 divide-y divide-line border-t border-line">
+        <Row label="You Appear As">
+          <LiveDot status={you.status} /> <span className="max-w-[10rem] truncate">{you.name}</span>
+          <span className="sr-only">, {LABEL[you.status]}</span>
+        </Row>
         <Row label="Access">
           {room.isProtected ? (
             <>
@@ -111,6 +121,36 @@ export function RoomInfoCard({ room, origin, bare = false }: Props) {
           <div className={`h-full rounded-full transition-[width] ${almostGone ? "bg-amber-500" : "bg-accent"} duration-1000 ease-linear`} style={{ width: `${remainingPct}%` }} />
         </div>
       </div>
+
+      {confirmLeave ? (
+        <div role="group" aria-label="Leave Room" className="mt-4 rounded-xl border border-red-500/30 bg-red-500/5 p-3">
+          <p className="text-sm">
+            This browser forgets you here. You won&apos;t be able to delete what you shared, and
+            rejoining makes you a new member.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button type="button" className={btnSmall} onClick={() => setConfirmLeave(false)}>
+              Stay
+            </button>
+            <button
+              type="button"
+              autoFocus
+              onClick={onLeave}
+              className="inline-flex cursor-pointer items-center justify-center rounded-full bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700"
+            >
+              Leave Room
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setConfirmLeave(true)}
+          className="mt-4 w-full cursor-pointer rounded-full py-2 text-sm font-medium text-red-600 transition hover:bg-red-500/10 dark:text-red-400"
+        >
+          Leave Room
+        </button>
+      )}
     </section>
   );
 }

@@ -15,6 +15,10 @@ export default function ShareApp({ children }: { children?: ReactNode }) {
   if (!state.room) {
     return (
       <HomeScreen
+        now={state.now}
+        remembered={state.remembered}
+        continueRoom={state.continueRoom}
+        forgetRoom={state.forgetRoom}
         roomExpiryMs={state.roomExpiryMs}
         linkedCode={state.linkedCode}
         notice={state.notice}
