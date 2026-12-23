@@ -156,7 +156,7 @@ jobs:
       # throwaway certificate where certbot puts the real one.
       - name: Check the nginx config
         run: |
-          printf 'SITE_URL=https://ci.example.test\nSITE_ALIASES=www.ci.example.test\n' > /tmp/ci.env
+          printf 'SITE_URL=https://ci.example.test\n' > /tmp/ci.env
           mkdir -p /tmp/nginx-conf /tmp/letsencrypt/live/ci.example.test
           ENV_FILE=/tmp/ci.env deploy/nginx/install.sh --print > /tmp/nginx-conf/pasteroom.conf
           cp deploy/nginx/00-catch-all.conf /tmp/nginx-conf/

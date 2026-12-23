@@ -1,8 +1,7 @@
 # PasteRoom on nginx. Not used as is: deploy/nginx/install.sh fills in the
 # __PLACEHOLDERS__ from deploy/.env and installs the result. See deploy/README.md.
 #
-#   __DOMAIN__        from SITE_URL
-#   __SERVER_NAMES__  __DOMAIN__ plus SITE_ALIASES (e.g. www.), which redirect to it
+#   __DOMAIN__                  from SITE_URL
 #   __WEB_PORT__, __API_PORT__  from WEB_PORT, API_PORT (default 3000, 8000)
 #
 #   /api/*, /health*, /ready  →  api  127.0.0.1:__API_PORT__
@@ -22,7 +21,7 @@ upstream pasteroom_api {
 server {
     listen 80;
     listen [::]:80;
-    server_name __SERVER_NAMES__;
+    server_name __DOMAIN__;
     return 301 https://__DOMAIN__$request_uri;
 }
 
@@ -30,15 +29,10 @@ server {
     # "http2" goes on the listen line: nginx 1.24 has no "http2 on;".
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
-    server_name __SERVER_NAMES__;
+    server_name __DOMAIN__;
 
     ssl_certificate     /etc/letsencrypt/live/__DOMAIN__/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/__DOMAIN__/privkey.pem;
-
-    # Aliases (www. and others) → the main address.
-    if ($host != "__DOMAIN__") {
-        return 301 https://__DOMAIN__$request_uri;
-    }
 
     access_log off;    # no copies of visitors' IPs (as the Privacy Policy says)
     server_tokens off;

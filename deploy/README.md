@@ -24,8 +24,7 @@ Only nginx faces the internet: the containers listen on `127.0.0.1`.
 
 **You need:** a server with Docker (with Compose), nginx and certbot
 (`sudo apt install -y nginx certbot python3-certbot-nginx`), ports 80 and 443
-open, and a DNS `A` record for your domain, and each alias such as `www.`,
-pointing at the server (in Cloudflare: "DNS only"). Run everything from the
+open, and a DNS `A` record for your domain pointing at the server (in Cloudflare: "DNS only"). Run everything from the
 project folder, e.g. `/var/www/projects/pasteroom.app`.
 
 ### 1. Code and settings
@@ -34,7 +33,7 @@ project folder, e.g. `/var/www/projects/pasteroom.app`.
 git clone https://github.com/bibekjoshi01/pasteroom.app.git /var/www/projects/pasteroom.app
 cd /var/www/projects/pasteroom.app
 cp deploy/.env.example deploy/.env
-nano deploy/.env    # SITE_URL, SITE_ALIASES, two passwords (openssl rand -hex 32), contact email
+nano deploy/.env    # SITE_URL, two passwords (openssl rand -hex 32), contact email
 ```
 
 ### 2. Start the app
@@ -70,7 +69,7 @@ sudo nginx -t && sudo systemctl reload nginx
 deploy/nginx/install.sh
 ```
 
-It reads `SITE_URL` and `SITE_ALIASES` from `deploy/.env`, gets the
+It reads `SITE_URL` from `deploy/.env`, gets the
 certificate (certbot asks for an email the first time), installs the site and
 reloads nginx. If `nginx -t` fails, it puts the previous configuration back
 and reloads nothing, so other sites keep running. certbot renews the
@@ -81,7 +80,7 @@ certificate by itself (`sudo certbot renew --dry-run` tests that).
 
 ```bash
 curl https://your.domain/ready              # "status":"ready"
-curl -sI https://www.your.domain | head -3  # 301 to https://your.domain/ (if an alias)
+curl -sI http://your.domain | head -3       # 301 to https://your.domain/
 ```
 
 Then point an uptime monitor at `/ready` and `/health/cleanup` on your domain.
@@ -100,24 +99,23 @@ by themselves.
 
 ## Changing the domain
 
-Point the new domain's DNS at the server, change `SITE_URL` (and
-`SITE_ALIASES`) in `deploy/.env`, then rebuild and reinstall:
+Point the new domain's DNS at the server, change `SITE_URL` in `deploy/.env`,
+then rebuild and reinstall:
 
 ```bash
 docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
 deploy/nginx/install.sh
 ```
 
-The old domain stops being served. To keep it working as a redirect, add it to
-`SITE_ALIASES` instead.
+The old domain stops being served.
 
 ## Troubleshooting
 
 | What you see                                      | Why, and the fix                                                                                                  |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Another site, or a certificate for another domain | nginx has no site for the name yet: steps 3 and 4                                                                 |
-| `install.sh: not a domain name`                   | Check `SITE_URL` and `SITE_ALIASES` in `deploy/.env`                                                              |
-| certbot fails                                     | DNS for every name must point at this server, and port 80 must be open                                            |
+| `install.sh: not a domain name` | Check `SITE_URL` in `deploy/.env` |
+| certbot fails | DNS for the domain must point at this server, and port 80 must be open |
 | `nginx -t` fails                                  | Nothing was reloaded and other sites keep running. "duplicate default server": step 3                             |
 | `502 Bad Gateway`                                 | The containers aren't running: `docker compose -f deploy/compose.yaml --env-file deploy/.env ps` and `… logs api` |
 | `/ready` answers 503                              | Its message says which part (database, storage, live updates); see `… logs api`                                   |
@@ -137,7 +135,6 @@ over 100 MB.
 | Variable                              | Example                                                         |
 | ------------------------------------- | --------------------------------------------------------------- |
 | `SITE_URL`                            | `https://pasteroom.app` (the domain nginx serves)               |
-| `SITE_ALIASES`                        | `www.pasteroom.app` (redirect to it; comma-separated, or empty) |
 | `POSTGRES_PASSWORD`, `REDIS_PASSWORD` | `openssl rand -hex 32` each                                     |
 | `CONTACT_EMAIL`                       | shown on the Privacy and Terms pages                            |
 | `API_WORKERS`                         | `2` (API processes; raise with CPU cores)                       |
@@ -150,8 +147,7 @@ no signing key to manage: room keys are random and checked against their hashes.
 
 ## What runs where
 
-- **nginx** (on the server, not in Docker) does HTTPS, redirects `www.` and
-  `http://`, caps request bodies (105 MB for the API, 1 MB elsewhere), streams
+- **nginx** (on the server, not in Docker) does HTTPS, redirects `http://`, caps request bodies (105 MB for the API, 1 MB elsewhere), streams
   uploads and live updates without buffering, adds HSTS and keeps no access log.
 - **web**: the Next.js server, non-root, on `127.0.0.1:3000`. It compresses its
   own responses.
