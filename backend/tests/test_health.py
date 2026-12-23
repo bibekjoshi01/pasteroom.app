@@ -1,11 +1,7 @@
 from fastapi.testclient import TestClient
 
-from app.main import app
 
-client = TestClient(app)
-
-
-def test_health_returns_ok() -> None:
+def test_health_returns_ok(client: TestClient) -> None:
     response = client.get("/health")
 
     assert response.status_code == 200
@@ -14,7 +10,32 @@ def test_health_returns_ok() -> None:
     assert isinstance(body["version"], str)
 
 
-def test_cors_allows_frontend_origin() -> None:
+def test_ready_checks_database(client: TestClient) -> None:
+    response = client.get("/ready")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready", "database": "ok"}
+
+
+def test_cors_allows_frontend_origin(client: TestClient) -> None:
     response = client.get("/health", headers={"Origin": "http://localhost:3000"})
 
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+
+
+def test_ready_returns_503_when_database_is_down(client: TestClient) -> None:
+    from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+    from app.db.session import get_db
+    from app.main import app
+
+    dead = async_sessionmaker(
+        create_async_engine("postgresql+asyncpg://nobody:x@localhost:1/none")
+    )
+
+    async def broken_db():
+        async with dead() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = broken_db
+
+    assert client.get("/ready").status_code == 503

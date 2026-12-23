@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     environment: Literal["development", "staging", "production"] = "development"
     debug: bool = False
 
+    # Async driver (asyncpg). Format: postgresql+asyncpg://user:password@host:port/dbname
+    database_url: str = "postgresql+asyncpg://localshare:localshare@localhost:5432/localshare"
+
     # NoDecode lets us accept a plain comma-separated string instead of JSON.
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
 

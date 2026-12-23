@@ -2,9 +2,14 @@
 
 from fastapi import APIRouter
 
-from app.api.routes import health
+from app.api.routes import health, workspaces
 
 api_router = APIRouter()
+
+# Infrastructure endpoints live at the root and don't change with API versions.
 api_router.include_router(health.router)
 
-# Feature routers (workspaces, notes, files...) will be added here under /api/v1.
+# Feature endpoints are versioned so a breaking change can ship as /api/v2.
+v1_router = APIRouter(prefix="/api/v1")
+v1_router.include_router(workspaces.router)
+api_router.include_router(v1_router)
