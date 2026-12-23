@@ -1,4 +1,4 @@
-# LocalShare
+# PasteRoom
 
 Share text, code and files between devices in seconds, with no accounts.
 Create a room, share its short code (or link), and everything dropped in
@@ -116,10 +116,10 @@ Set these environment variables (see `backend/.env.example` for all of them):
 | Variable | Example |
 |---|---|
 | `ENVIRONMENT` | `production` |
-| `DATABASE_URL` | `postgresql+asyncpg://user:pass@db-host:5432/localshare` |
+| `DATABASE_URL` | `postgresql+asyncpg://user:pass@db-host:5432/pasteroom` |
 | `SECRET_KEY` | output of `python -c 'import secrets; print(secrets.token_urlsafe(48))'` |
-| `CORS_ORIGINS` | `https://localshare.example.com` |
-| `STORAGE_DIR` | `/var/lib/localshare/uploads` (persistent disk) |
+| `CORS_ORIGINS` | `https://pasteroom.app` |
+| `STORAGE_DIR` | `/var/lib/pasteroom/uploads` (persistent disk) |
 
 Quotas (`MAX_ROOM_ITEMS`, `MAX_ROOM_BYTES`, `MIN_FREE_DISK_BYTES`), pool sizes and
 timeouts have sensible defaults; see `.env.example`.
@@ -146,21 +146,21 @@ processes: a database lock lets only one run it at a time.)
 Run it under systemd so it starts on boot and restarts on failure:
 
 ```ini
-# /etc/systemd/system/localshare-api.service
+# /etc/systemd/system/pasteroom-api.service
 [Unit]
-Description=LocalShare API
+Description=PasteRoom API
 After=network-online.target postgresql.service
 
 [Service]
-User=localshare
-WorkingDirectory=/opt/localshare/backend
-EnvironmentFile=/opt/localshare/backend/.env
-ExecStart=/opt/localshare/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1 --timeout-graceful-shutdown 30 --no-server-header
+User=pasteroom
+WorkingDirectory=/opt/pasteroom/backend
+EnvironmentFile=/opt/pasteroom/backend/.env
+ExecStart=/opt/pasteroom/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1 --timeout-graceful-shutdown 30 --no-server-header
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/localshare/uploads
+ReadWritePaths=/var/lib/pasteroom/uploads
 
 [Install]
 WantedBy=multi-user.target
@@ -170,7 +170,7 @@ WantedBy=multi-user.target
 
 - **Health checks:** `GET /health` (process is up) and `GET /ready` (database
   answers and storage is writable; 503 otherwise). Point uptime monitoring at `/ready`.
-- **Logs** go to stdout (`journalctl -u localshare-api`). Every response has an
+- **Logs** go to stdout (`journalctl -u pasteroom-api`). Every response has an
   `X-Request-ID`; unexpected errors are logged with it, and users see it as
   "Ref: …" in the error message, so a reported problem can be found in the logs.
 - **Backups:** nothing needs backing up. Every room deletes itself within 24 hours.
@@ -179,9 +179,11 @@ WantedBy=multi-user.target
 
 ### Frontend
 
-The API address is baked in at build time:
+The API address and the site's own address are baked in at build time (the
+site address makes link previews in chats show the right image):
 
 ```bash
-NEXT_PUBLIC_API_BASE_URL=https://api.localshare.example.com npm run build
+NEXT_PUBLIC_API_BASE_URL=https://api.pasteroom.app \
+NEXT_PUBLIC_SITE_URL=https://pasteroom.app npm run build
 npm start                             # serves on port 3000
 ```

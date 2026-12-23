@@ -27,10 +27,10 @@ import type { CreateRoomInput, FieldError, Item, JoinResult, RoomInfo } from "@/
  */
 
 const POLL_MS = 3_000;
-const STORAGE_DEVICE = "localshare.device";
-const STORAGE_ROOM_EXPIRY = "localshare.roomExpiry";
+const STORAGE_DEVICE = "pasteroom.device";
+const STORAGE_ROOM_EXPIRY = "pasteroom.roomExpiry";
 // sessionStorage: survives reloads, but each tab and each browser restart starts fresh.
-const STORAGE_SESSION = "localshare.session";
+const STORAGE_SESSION = "pasteroom.session";
 
 function readStorage(store: Storage, key: string): string | null {
   try {

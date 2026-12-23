@@ -5,7 +5,7 @@ import { useState } from "react";
 import { MoonIcon, SunIcon } from "./icons";
 import { btnIcon } from "./ui";
 
-const STORAGE_KEY = "localshare.theme";
+const STORAGE_KEY = "pasteroom.theme";
 
 /**
  * The "dark" class on <html> is the single source of truth. The inline script in

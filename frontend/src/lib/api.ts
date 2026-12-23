@@ -1,5 +1,5 @@
 /**
- * Typed client for the LocalShare API. Every network call goes through here,
+ * Typed client for the PasteRoom API. Every network call goes through here,
  * so components never deal with URLs, headers or raw JSON.
  */
 
@@ -80,7 +80,7 @@ async function call(path: string, init: RequestInit & { token?: string } = {}): 
   try {
     response = await fetch(`${API_ROOT}${path}`, { ...init, headers });
   } catch {
-    throw new ApiError(0, "Can't reach LocalShare. Check your connection and try again.");
+    throw new ApiError(0, "Can't reach PasteRoom. Check your connection and try again.");
   }
   if (!response.ok) throw new ApiError(response.status, await errorMessage(response));
   return response;
