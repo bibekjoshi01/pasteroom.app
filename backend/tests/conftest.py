@@ -3,18 +3,25 @@ not a fake, so queries and constraints behave exactly as in production."""
 
 import asyncio
 import os
-from collections.abc import AsyncIterator, Iterator
+import tempfile
+from collections.abc import AsyncIterator, Callable, Iterator
+from pathlib import Path
 
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import NullPool
+# Settings are read once at import, so configure them before importing the app.
+os.environ["CLEANUP_INTERVAL_SECONDS"] = "0"  # tests run cleanup explicitly
 
-from app import models  # noqa: F401  (registers tables)
-from app.db.base import Base
-from app.db.session import get_db
-from app.main import app
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
+from sqlalchemy.pool import NullPool  # noqa: E402
+
+from app import models  # noqa: E402,F401  (registers tables)
+from app.api import deps  # noqa: E402
+from app.db.base import Base  # noqa: E402
+from app.db.session import get_db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.storage import LocalStorage, get_storage  # noqa: E402
 
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
@@ -40,23 +47,56 @@ async def _create_tables() -> None:
 async def _truncate_tables() -> None:
     names = ", ".join(t.name for t in Base.metadata.sorted_tables)
     async with test_engine.begin() as conn:
-        await conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+        await conn.execute(text(f"TRUNCATE {names} CASCADE"))
+
+
+def run(coro):
+    """Run async code (direct database access) from a sync test."""
+    return asyncio.run(coro)
 
 
 @pytest.fixture(scope="session", autouse=True)
 def _schema() -> None:
-    asyncio.run(_create_tables())
+    run(_create_tables())
 
 
 @pytest.fixture(autouse=True)
-def _clean_db() -> Iterator[None]:
+def _clean_state() -> Iterator[None]:
+    for limiter in (deps.create_room_limiter, deps.join_limiter, deps.items_limiter):
+        limiter.reset()
     yield
-    asyncio.run(_truncate_tables())
+    run(_truncate_tables())
 
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def storage() -> Iterator[LocalStorage]:
+    with tempfile.TemporaryDirectory() as tmp:
+        yield LocalStorage(Path(tmp))
+
+
+@pytest.fixture
+def client(storage: LocalStorage) -> Iterator[TestClient]:
     app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_storage] = lambda: storage
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+HOUR = 3600
+
+
+@pytest.fixture
+def make_room(client: TestClient) -> Callable[..., dict]:
+    """Create a room through the API; returns the session (room + token)."""
+
+    def _make(name: str = "Lab", expires_in: int = HOUR, **extra) -> dict:
+        response = client.post("/api/v1/rooms", json={"name": name, "expires_in": expires_in, **extra})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    return _make
+
+
+def auth(session: dict) -> dict[str, str]:
+    return {"Authorization": f"Bearer {session['token']}"}

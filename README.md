@@ -1,35 +1,61 @@
 # LocalShare
 
-A browser-based, cross-device clipboard. Open the site on several devices and
-share text (and later files) in real time, without creating an account.
+Share text, code and files between devices in seconds, with no accounts.
+Create a room, share its short code (or link), and everything dropped in
+appears on every device in that room. Rooms and everything in them delete
+themselves after 5 minutes to 24 hours.
 
-> **Status:** Stage 02, the database foundation. PostgreSQL, SQLAlchemy and
-> Alembic are set up with a first `Workspace` model and REST endpoints. There is
-> no application UI yet.
+## Features
 
-## Repository layout
+- **Rooms** with a name, a short code (generated or chosen) and a lifetime of 5 min to 24 h
+- **Public or password-protected** rooms (passwords are stored only as scrypt hashes)
+- **Text and files** (up to 100 MB each), with copy, download and delete-for-everyone
+- **Auto-delete**: expired rooms, items and files are removed by a background job
+- **Abuse limits** on room creation, join attempts and uploads
+- Light and dark themes, keyboard and screen-reader friendly, works on phones
+
+## Architecture
 
 ```
 localshare/
-├── frontend/   Next.js + TypeScript + Tailwind CSS   (http://localhost:3000)
-└── backend/    Python + FastAPI                      (http://localhost:8000)
+├── frontend/   Next.js + TypeScript + Tailwind CSS   (browser UI)
+└── backend/    Python + FastAPI + PostgreSQL         (REST API, file storage)
 ```
 
-The two services are independent. Each has its own dependencies, config and
-`.gitignore`, and they communicate only over HTTP (and later, WebSockets).
+```
+Browser ──HTTPS──► Next.js (static UI)
+   │
+   └──────HTTPS──► FastAPI ──► PostgreSQL (rooms, item metadata)
+                      └──────► disk: STORAGE_DIR (file contents)
+```
 
-## Prerequisites
+- Joining a room returns a signed **access token**; every room request sends it
+  as `Authorization: Bearer <token>`. No cookies, no server-side sessions.
+- Devices stay in sync by fetching the room's items every 3 seconds while the
+  tab is visible. (Planned: WebSocket push.)
 
-| Tool    | Version |
-|---------|---------|
-| Node.js | 20.9+ (developed on 24) |
-| npm     | 10+     |
-| Python  | 3.12+ (developed on 3.13) |
-| PostgreSQL | 14+ (developed on 16) |
+### API
 
-## Database setup (once)
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/v1/rooms` | Create a room → room + token |
+| `GET` | `/api/v1/rooms/{code}` | Public details (name, is it protected?) |
+| `POST` | `/api/v1/rooms/{code}/join` | Password (if any) → token |
+| `GET` | `/api/v1/rooms/{code}/items` | List items, newest first 🔒 |
+| `POST` | `/api/v1/rooms/{code}/items/text` | Share text 🔒 |
+| `POST` | `/api/v1/rooms/{code}/items/file` | Upload a file (multipart) 🔒 |
+| `GET` | `/api/v1/rooms/{code}/items/{id}/file` | Download a file 🔒 |
+| `DELETE` | `/api/v1/rooms/{code}/items/{id}` | Delete for everyone 🔒 |
+| `GET` | `/health`, `/ready` | Liveness / readiness (database) checks |
 
-Create a role and two databases (development and test). Using `psql`:
+🔒 needs the room token. In development the interactive docs are at
+http://localhost:8000/docs.
+
+## Local development
+
+Prerequisites: Node.js 20.9+, Python 3.12+, PostgreSQL 14+.
+
+### 1. Database (once)
 
 ```bash
 psql -d postgres <<'SQL'
@@ -39,81 +65,103 @@ CREATE DATABASE localshare_test OWNER localshare;
 SQL
 ```
 
-The password above is for local development only. Use a strong secret anywhere else.
-
-## Backend
+### 2. Backend
 
 ```bash
 cd backend
-
-# 1. Create and activate a virtual environment
 python3 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-
-# 2. Install dependencies (runtime + test tooling)
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
-
-# 3. Optional: create a local config (defaults match the database setup above)
-cp .env.example .env
-
-# 4. Create the database tables
-alembic upgrade head
-
-# 5. Run the dev server with auto-reload
+cp .env.example .env                 # optional; defaults work locally
+alembic upgrade head                 # create/upgrade tables
 uvicorn app.main:app --reload --port 8000
 ```
 
-Check it:
+Tests (use the `localshare_test` database): `pytest`
 
-```bash
-curl http://localhost:8000/health        # process is up
-curl http://localhost:8000/ready         # database is reachable
-curl -X POST http://localhost:8000/api/v1/workspaces        # create a workspace
-curl http://localhost:8000/api/v1/workspaces/<code>         # fetch it
-```
-
-### Migrations
-
-After changing a model in `app/models/`:
-
-```bash
-alembic revision --autogenerate -m "describe the change"   # review the generated file!
-alembic upgrade head                                       # apply it
-alembic downgrade -1                                       # undo the last one
-```
-
-The interactive API docs are at http://localhost:8000/docs.
-
-Run the tests with `pytest`, from `backend/` with the virtual environment active.
-They use the `localshare_test` database and empty it between tests. Override its
-location with `TEST_DATABASE_URL`.
-
-## Frontend
+### 3. Frontend
 
 ```bash
 cd frontend
-
-# 1. Install dependencies
 npm install
-
-# 2. Optional: create a local config
-cp .env.example .env.local
-
-# 3. Run the dev server
-npm run dev
+cp .env.example .env.local           # optional; defaults to http://localhost:8000
+npm run dev                          # http://localhost:3000
 ```
 
-Open http://localhost:3000.
+Checks: `npm run lint`, `npx tsc --noEmit`, `npm run build`.
 
-Other scripts: `npm run build` (production build), `npm start` (serve the
-build), `npm run lint`.
+### Migrations
 
-## Configuration
+After changing a model in `backend/app/models/`:
 
-| File                    | Purpose |
-|-------------------------|---------|
-| `backend/.env.example`  | App name/version, environment, debug flag, allowed CORS origins, `DATABASE_URL` |
-| `frontend/.env.example` | `NEXT_PUBLIC_API_BASE_URL`, the backend URL the browser will call |
+```bash
+alembic revision --autogenerate -m "describe the change"   # then review the file
+alembic upgrade head
+```
 
-Copy each example to `.env` (backend) or `.env.local` (frontend). Real env
-files are git-ignored. Only the examples are committed.
+## Deploying
+
+You need: a server (or two) that can run Python and Node.js, a PostgreSQL
+database, a domain, and **HTTPS** (browsers only allow clipboard access on
+secure pages).
+
+### Backend
+
+Set these environment variables (see `backend/.env.example` for all of them):
+
+| Variable | Example |
+|---|---|
+| `ENVIRONMENT` | `production` |
+| `DATABASE_URL` | `postgresql+asyncpg://user:pass@db-host:5432/localshare` |
+| `SECRET_KEY` | output of `python -c 'import secrets; print(secrets.token_urlsafe(48))'` |
+| `CORS_ORIGINS` | `https://localshare.example.com` |
+| `STORAGE_DIR` | `/var/lib/localshare/uploads` (persistent disk) |
+
+The app refuses to start outside development without a strong `SECRET_KEY`.
+
+```bash
+pip install -r requirements.txt
+alembic upgrade head
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+```
+
+Run it under a process manager (systemd, supervisord) so it restarts on failure.
+Use **one** process for now: rate-limit counters live in memory, and uploads
+are stored on this server's disk.
+
+### Frontend
+
+The API address is baked in at build time:
+
+```bash
+NEXT_PUBLIC_API_BASE_URL=https://api.localshare.example.com npm run build
+npm start                             # serves on port 3000
+```
+
+### Reverse proxy (Nginx example)
+
+```nginx
+server {
+    server_name api.localshare.example.com;
+    client_max_body_size 105m;          # must exceed MAX_UPLOAD_BYTES
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+server {
+    server_name localshare.example.com;
+    location / { proxy_pass http://127.0.0.1:3000; }
+}
+```
+
+Add HTTPS with Let's Encrypt (`certbot --nginx`).
+
+## Known limitations
+
+- Sync is polling (≈3 s delay). WebSockets are planned.
+- Single backend process: in-memory rate limits and local-disk file storage.
+  Scaling out needs Redis for limits and object storage (S3/R2) for files.
+- Anyone with a public room's code can join it, so use a password for anything sensitive.

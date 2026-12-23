@@ -1,14 +1,16 @@
 """Application settings, loaded from environment variables and an optional .env file.
 
-All configuration flows through the single `settings` object below, so the rest
+All configuration flows through the single `Settings` object below, so the rest
 of the code never reads `os.environ` directly.
 """
 
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+INSECURE_DEV_SECRET = "dev-only-insecure-secret-change-me"
 
 
 class Settings(BaseSettings):
@@ -26,8 +28,23 @@ class Settings(BaseSettings):
     # Async driver (asyncpg). Format: postgresql+asyncpg://user:password@host:port/dbname
     database_url: str = "postgresql+asyncpg://localshare:localshare@localhost:5432/localshare"
 
+    # Signs room access tokens. Anyone who knows it can forge access to any room.
+    secret_key: str = INSECURE_DEV_SECRET
+
     # NoDecode lets us accept a plain comma-separated string instead of JSON.
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
+
+    # Uploaded files are stored on disk under this directory.
+    storage_dir: str = "./data/uploads"
+    max_upload_bytes: int = 100 * 1024 * 1024  # 100 MB
+
+    # How often expired rooms, items and files are deleted. 0 disables the job.
+    cleanup_interval_seconds: int = 60
+
+    # Abuse limits, per client IP address.
+    rate_limit_create_room_per_hour: int = 30
+    rate_limit_join_per_5_minutes: int = 30
+    rate_limit_items_per_minute: int = 120
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -35,6 +52,18 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
+
+    @model_validator(mode="after")
+    def require_real_secret_outside_development(self) -> "Settings":
+        if self.environment != "development" and (
+            self.secret_key == INSECURE_DEV_SECRET or len(self.secret_key) < 32
+        ):
+            raise ValueError(
+                "SECRET_KEY must be set to a random value of at least 32 characters "
+                "outside development. Generate one with: "
+                "python -c 'import secrets; print(secrets.token_urlsafe(48))'"
+            )
+        return self
 
 
 @lru_cache

@@ -20,3 +20,6 @@ dist/
 .env
 .env.*
 !.env.example
+
+# Uploaded files (user data, never committed)
+data/

@@ -1,0 +1,142 @@
+"use client";
+
+import { useState, type ComponentType } from "react";
+
+import type { ShareState } from "@/hooks/use-share-state";
+import { CreateRoomDialog } from "./create-room-dialog";
+import { ArrowRightIcon, EnterIcon, PlusIcon } from "./icons";
+import { JoinRoomDialog } from "./join-room-dialog";
+import { Logo } from "./logo";
+import { ThemeToggle } from "./theme-toggle";
+
+type Props = Pick<ShareState, "roomExpiryMs" | "linkedCode" | "notice" | "dismissNotice" | "createRoom" | "joinRoom">;
+
+const STEPS = [
+  ["Create or Join a Room", "One person creates it and gets a short code."],
+  ["Paste Text or Drop Files", "Code, links, notes, documents: anything you need."],
+  ["Open It on Another Device", "Enter the same code there. It's all waiting for you."],
+] as const;
+
+function ActionTile({
+  title,
+  text,
+  icon: Icon,
+  accent = false,
+  onClick,
+}: {
+  title: string;
+  text: string;
+  icon: ComponentType<{ className?: string }>;
+  accent?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`group relative flex flex-col items-start gap-8 rounded-3xl p-6 text-left transition duration-200 hover:-translate-y-1 hover:shadow-xl active:translate-y-0 sm:p-7 ${
+        accent ? "bg-accent text-accent-ink" : "border border-line bg-surface"
+      }`}
+    >
+      <span
+        className={`flex size-12 items-center justify-center rounded-2xl ${
+          accent ? "bg-accent-ink/10" : "border border-line bg-paper"
+        }`}
+      >
+        <Icon className="size-6" />
+      </span>
+      <span>
+        <span className="block font-display text-2xl font-bold tracking-tight sm:text-3xl">{title}</span>
+        <span className={`mt-1.5 block text-sm ${accent ? "text-accent-ink/75" : "text-muted"}`}>{text}</span>
+      </span>
+      <ArrowRightIcon className="absolute right-6 top-7 size-5 transition-transform group-hover:translate-x-1 sm:right-7" />
+    </button>
+  );
+}
+
+export function HomeScreen({ roomExpiryMs, linkedCode, notice, dismissNotice, createRoom, joinRoom }: Props) {
+  // Opening a shared link (/?room=code) lands here with the Join prompt ready.
+  const [dialog, setDialog] = useState<"create" | "join" | null>(linkedCode ? "join" : null);
+
+  return (
+    <div className="flex flex-1 flex-col">
+      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-5 py-5">
+        <Logo />
+        <ThemeToggle />
+      </header>
+
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-5 pb-12 pt-6">
+        {notice && (
+          <div
+            role="status"
+            className="mb-8 flex w-fit items-center gap-3 rounded-full border border-line bg-surface py-1.5 pl-4 pr-1.5 text-sm"
+          >
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={dismissNotice}
+              className="rounded-full bg-ink px-3 py-1 text-xs font-semibold text-paper"
+            >
+              OK
+            </button>
+          </div>
+        )}
+
+        <p className="inline-flex w-fit items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-xs font-medium text-muted">
+          <span className="size-1.5 rounded-full bg-accent" />
+          No Sign-Up · Auto-Deletes · Works on Any Device
+        </p>
+
+        <h1 className="mt-6 font-display text-5xl font-extrabold leading-[0.95] tracking-tight sm:text-7xl">
+          Paste Here.
+          <br />
+          <span className="text-accent">Grab It There.</span>
+        </h1>
+        <p className="mt-6 max-w-xl text-lg text-muted">
+          Move text, code and files between devices in seconds. Make a room, share its code, and
+          everything you drop in shows up on the other side.
+        </p>
+
+        <div className="mt-10 grid gap-4 sm:grid-cols-2">
+          <ActionTile
+            accent
+            icon={PlusIcon}
+            title="Create a Room"
+            text="Get a code to share with your other devices or classmates."
+            onClick={() => setDialog("create")}
+          />
+          <ActionTile
+            icon={EnterIcon}
+            title="Join a Room"
+            text="Got a code? Enter it to see what's been shared."
+            onClick={() => setDialog("join")}
+          />
+        </div>
+
+        <ol className="mt-14 grid gap-8 border-t border-line pt-8 sm:grid-cols-3">
+          {STEPS.map(([title, text], i) => (
+            <li key={title} className="flex gap-4">
+              <span className="font-display text-3xl font-bold leading-none text-accent">{i + 1}</span>
+              <span>
+                <span className="block text-sm font-semibold">{title}</span>
+                <span className="mt-1 block text-sm text-muted">{text}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      </main>
+
+
+      {dialog === "create" && (
+        <CreateRoomDialog
+          defaultExpiryMs={roomExpiryMs}
+          onCreate={createRoom}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === "join" && (
+        <JoinRoomDialog initialCode={linkedCode ?? ""} onJoin={joinRoom} onClose={() => setDialog(null)} />
+      )}
+    </div>
+  );
+}
