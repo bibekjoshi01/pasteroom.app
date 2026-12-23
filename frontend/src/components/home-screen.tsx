@@ -54,7 +54,7 @@ function ActionTile({
       className={`group flex items-center gap-4 rounded-2xl p-5 text-left transition duration-150 active:scale-[0.98] sm:p-6 ${
         accent
           ? "bg-accent text-accent-ink shadow-lg shadow-accent/25 hover:brightness-110"
-          : "border border-line bg-surface hover:border-ink/25 hover:bg-ink/[0.03]"
+          : "border border-line bg-surface hover:border-ink/25 hover:bg-ink/3"
       }`}
     >
       <span className="flex min-w-0 flex-1 flex-col items-start gap-2">
