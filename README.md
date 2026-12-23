@@ -5,6 +5,9 @@ Create a room, share its short code (or link), and everything dropped in
 appears on every device in that room. Rooms and everything in them delete
 themselves after 5 minutes to 24 hours.
 
+<img width="1092" height="770" alt="Screenshot 2026-12-23 at 22 49 23" src="https://github.com/user-attachments/assets/c7db80e3-b746-4f1d-aa94-f82b658355af" />
+
+
 ## Features
 
 - **Rooms** with a name, a short code (generated or chosen) and a lifetime of 5 min to 24 h
