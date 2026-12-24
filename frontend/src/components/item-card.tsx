@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 
 import { formatBytes, timeAgo } from "@/lib/format";
+import { linkify } from "@/lib/linkify";
 import type { Item } from "@/lib/types";
 import { CheckIcon, CopyIcon, DownloadIcon, FileIcon, TextIcon, TrashIcon } from "./icons";
 import { Modal } from "./modal";
@@ -119,7 +120,23 @@ export function ItemCard({ items, now, onRemove, onDownload }: Props) {
 
       {texts.length > 0 && (
         <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-paper p-4 font-mono text-sm leading-relaxed">
-          {text}
+          {linkify(text).map((part, n) =>
+            part.href ? (
+              <a
+                key={n}
+                href={part.href}
+                target="_blank"
+                // noopener: the new tab can't reach back into this one.
+                // noreferrer: the site doesn't learn which room the link came from.
+                rel="noopener noreferrer nofollow"
+                className="text-accent-text underline decoration-accent/40 underline-offset-2 transition-colors hover:decoration-accent"
+              >
+                {part.text}
+              </a>
+            ) : (
+              part.text
+            ),
+          )}
         </pre>
       )}
 
