@@ -49,6 +49,26 @@ class OutOfSpace(Exception):
     """The server's disk is nearly full."""
 
 
+class SharingClosed(Exception):
+    """The room's creator turned on "Only Admin Can Share"."""
+
+
+async def check_can_share(db: AsyncSession, member: Member) -> None:
+    """Refuses members who may not share right now.
+
+    Reads the setting with FOR SHARE: the room's row stays locked until this
+    transaction ends, so the setting can't flip between this check and the
+    insert (turning it on waits for shares already being saved, then applies).
+    """
+    owner_only = await db.scalar(
+        select(Room.owner_only).where(Room.id == member.room.id).with_for_update(read=True)
+    )
+    if owner_only is None:
+        raise RoomGone
+    if owner_only and not member.is_owner:
+        raise SharingClosed
+
+
 async def _commit_new(db: AsyncSession, item: Item) -> None:
     """Insert the item and announce it; the event goes out only if the insert commits."""
     try:
@@ -145,6 +165,7 @@ async def get_item(db: AsyncSession, room: Room, item_id: uuid.UUID) -> Item | N
 
 async def add_text(db: AsyncSession, member: Member, data: TextItemCreate, max_items: int) -> ItemOut:
     room = member.room
+    await check_can_share(db, member)
     await check_room_capacity(db, room, max_items)
     item = Item(
         id=uuid.uuid4(),
@@ -176,6 +197,7 @@ async def add_file(
     batch_id: uuid.UUID | None = None,
 ) -> ItemOut:
     room = member.room
+    await check_can_share(db, member)  # fail before the upload, not after
     await check_room_capacity(db, room, max_items)
     batch_id = await own_batch(db, member, batch_id)
     room_left = max_room_bytes - await room_bytes_used(db, room)
@@ -196,6 +218,14 @@ async def add_file(
     except FileTooLarge:
         if room_left < max_bytes:
             raise RoomFull("This file doesn't fit in the room's remaining storage. Delete some files first.")
+        raise
+    try:
+        # Again, in the transaction that saves it: the setting may have changed
+        # while the file was uploading.
+        await check_can_share(db, member)
+    except BaseException:
+        await db.rollback()
+        await storage.delete(room.id, item_id)
         raise
     item = Item(
         id=item_id,

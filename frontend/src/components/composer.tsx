@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import type { NewPoll } from "@/lib/api";
 import { newBatchId } from "@/lib/batch";
 import { MAX_FILE_BYTES } from "@/lib/config";
 import { formatBytes } from "@/lib/format";
 import type { UploadState } from "@/hooks/use-share-state";
-import { ArrowRightIcon, CloseIcon, FileIcon, PaperclipIcon } from "./icons";
+import { CreatePollDialog } from "./create-poll-dialog";
+import { ArrowRightIcon, CloseIcon, FileIcon, LockIcon, PaperclipIcon, PollIcon } from "./icons";
 import { btnPrimary, btnSmall, card } from "./ui";
 import { UploadProgress, type UploadView } from "./upload-progress";
 
@@ -18,6 +20,11 @@ type Props = {
     signal?: AbortSignal,
     batchId?: string | null,
   ) => Promise<{ shared: File[]; error: string | null }>;
+  /** The room's admin: may create polls, and share even when sharing is admin-only. */
+  isOwner: boolean;
+  /** "Only Admin Can Share" is on and this device isn't the admin. */
+  locked: boolean;
+  onCreatePoll: (poll: NewPoll) => Promise<string | null>;
 };
 
 /** Same file picked twice (or pasted again) shouldn't be queued twice. */
@@ -27,7 +34,7 @@ const fileKey = (f: File) => `${f.name}:${f.size}:${f.lastModified}`;
 const SPEED_WINDOW_MS = 3000;
 
 /** One place to share anything: type or paste text, paste a screenshot, attach or drop files. */
-export function Composer({ onShareText, onShareFiles }: Props) {
+export function Composer({ onShareText, onShareFiles, isOwner, locked, onCreatePoll }: Props) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -35,6 +42,7 @@ export function Composer({ onShareText, onShareFiles }: Props) {
   // Files wait here until Share: picking, dropping or pasting never sends by itself.
   const [pending, setPending] = useState<File[]>([]);
   const [upload, setUpload] = useState<UploadView | null>(null);
+  const [pollOpen, setPollOpen] = useState(false);
   const uploading = upload !== null;
   const fileInput = useRef<HTMLInputElement>(null);
   const controller = useRef<AbortController | null>(null);
@@ -127,7 +135,35 @@ export function Composer({ onShareText, onShareFiles }: Props) {
     }
   }
 
+  // Sharing turned admin-only: say so plainly. Only the form is swapped out, so
+  // anything typed or queued is still here if the admin turns it back off, and
+  // an upload already running stays in view until it finishes.
+  if (locked && !uploading) {
+    return (
+      <section
+        aria-label="Sharing Is Admin Only"
+        className={`${card} flex items-start gap-3 p-4 sm:items-center sm:p-5`}
+      >
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent-text">
+          <LockIcon className="size-5" />
+        </span>
+        <div className="min-w-0">
+          <p className="font-display text-base font-bold">Only the Admin Can Share Here</p>
+          <p className="mt-0.5 text-sm text-muted">
+            You can still view, copy and download everything, and vote in polls.
+          </p>
+          {error && (
+            <p role="alert" className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+              {error}
+            </p>
+          )}
+        </div>
+      </section>
+    );
+  }
+
   return (
+    <>
     <section
       onDragOver={(e) => {
         e.preventDefault();
@@ -205,8 +241,15 @@ export function Composer({ onShareText, onShareFiles }: Props) {
           disabled={uploading}
           className={btnSmall}
         >
-          <PaperclipIcon /> Attach Files
+          <PaperclipIcon /> <span className="sm:hidden">Attach</span>
+          <span className="hidden sm:inline">Attach Files</span>
         </button>
+        {isOwner && (
+          <button type="button" onClick={() => setPollOpen(true)} aria-haspopup="dialog" className={btnSmall}>
+            <PollIcon /> <span className="sm:hidden">Poll</span>
+            <span className="hidden sm:inline">Create Poll</span>
+          </button>
+        )}
         <p className="hidden flex-1 text-xs text-muted sm:block">
           {uploading
             ? "Uploading…"
@@ -217,11 +260,6 @@ export function Composer({ onShareText, onShareFiles }: Props) {
         <span className="flex-1 sm:hidden" />
         <button type="button" onClick={() => void submit()} disabled={!canShare} className={btnPrimary}>
           {sending ? "Sharing…" : uploading ? "Uploading…" : "Share"}
-          {!sending && !uploading && pending.length > 0 && (
-            <span className="rounded-full bg-accent-ink/20 px-1.5 text-xs tabular-nums">
-              {pending.length} {pending.length === 1 ? "File" : "Files"}
-            </span>
-          )}
           <ArrowRightIcon />
         </button>
       </div>
@@ -249,5 +287,8 @@ export function Composer({ onShareText, onShareFiles }: Props) {
         }}
       />
     </section>
+    {/* Outside the drop zone: dropping a file on the dialog mustn't queue it. */}
+    {pollOpen && <CreatePollDialog onCreate={onCreatePoll} onClose={() => setPollOpen(false)} />}
+    </>
   );
 }

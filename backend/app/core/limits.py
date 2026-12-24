@@ -28,3 +28,9 @@ EXPIRY_CHOICES_SECONDS = frozenset(
         timedelta(hours=24),
     )
 )
+
+# Polls. Only the room's creator can make them; everyone can vote.
+POLL_QUESTION_MAX = 200
+POLL_OPTION_MAX = 80
+POLL_OPTIONS_MIN = 2
+POLL_OPTIONS_MAX = 10

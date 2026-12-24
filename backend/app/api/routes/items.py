@@ -18,8 +18,15 @@ router = APIRouter(prefix="/rooms/{code}/items", tags=["items"])
 ITEM_GONE = "This item doesn't exist or has expired."
 
 
-def _http_error(e: item_service.RoomFull | item_service.OutOfSpace | item_service.RoomGone) -> HTTPException:
+SHARING_CLOSED = "Only the room's admin can share right now. You can still view, copy and download."
+
+ShareError = item_service.RoomFull | item_service.OutOfSpace | item_service.RoomGone | item_service.SharingClosed
+
+
+def _http_error(e: ShareError) -> HTTPException:
     """Business errors from the items service, as HTTP responses."""
+    if isinstance(e, item_service.SharingClosed):
+        return HTTPException(status.HTTP_403_FORBIDDEN, SHARING_CLOSED)
     if isinstance(e, item_service.RoomFull):
         return HTTPException(status.HTTP_409_CONFLICT, e.message)
     if isinstance(e, item_service.OutOfSpace):
@@ -39,7 +46,7 @@ async def list_items(member: RoomMember, db: DbSession) -> list[ItemOut]:
 async def share_text(member: RoomMember, data: TextItemCreate, db: DbSession) -> ItemOut:
     try:
         return await item_service.add_text(db, member, data, get_settings().max_room_items)
-    except (item_service.RoomFull, item_service.RoomGone) as e:
+    except (item_service.RoomFull, item_service.RoomGone, item_service.SharingClosed) as e:
         raise _http_error(e) from e
 
 
@@ -79,7 +86,12 @@ async def share_file(
         )
     except FileTooLarge:
         raise too_large
-    except (item_service.RoomFull, item_service.OutOfSpace, item_service.RoomGone) as e:
+    except (
+        item_service.RoomFull,
+        item_service.OutOfSpace,
+        item_service.RoomGone,
+        item_service.SharingClosed,
+    ) as e:
         raise _http_error(e) from e
     finally:
         await file.close()  # removes the parser's temporary copy right away

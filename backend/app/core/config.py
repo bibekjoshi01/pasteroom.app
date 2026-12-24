@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     rate_limit_create_room_per_hour: int = 30
     rate_limit_join_per_5_minutes: int = 30
     rate_limit_items_per_minute: int = 120
+    # Votes (changing your mind counts too) and new polls.
+    rate_limit_votes_per_minute: int = 120
+    max_room_polls: int = 50
     # Looking up a room by code; stops scripts from enumerating short codes.
     rate_limit_lookup_per_minute: int = 60
     # /health, /ready and /health/cleanup together. An uptime monitor needs a few

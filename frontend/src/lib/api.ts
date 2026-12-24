@@ -3,7 +3,7 @@
  * so components never deal with URLs, headers or raw JSON.
  */
 
-import type { FileInfo, Item, RoomInfo } from "./types";
+import type { FileInfo, Item, Poll, RoomInfo, RoomSettings } from "./types";
 
 // Empty means the API is on this same domain (production: nginx routes /api to it).
 const API_ROOT = `${(process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "")}/api/v1`;
@@ -32,7 +32,25 @@ type ItemDto = {
   can_delete: boolean;
 };
 
+type PollDto = {
+  id: string;
+  question: string;
+  multiple: boolean;
+  sender: string;
+  options: { id: string; text: string; votes: number | null }[];
+  voters: number;
+  my_votes: string[];
+  results_visible: boolean;
+  closed: boolean;
+  created_at: string;
+  mine: boolean;
+  can_manage: boolean;
+};
+type SettingsDto = { owner_only: boolean; is_owner: boolean };
+
 export type Session = { room: RoomInfo; token: string };
+
+export type NewPoll = { id: string; question: string; options: string[]; multiple: boolean };
 
 function toRoom(dto: RoomDto): RoomInfo {
   return {
@@ -61,6 +79,25 @@ function toItem(dto: ItemDto): Item {
   return { ...base, kind: "text", text: dto.text ?? "" };
 }
 
+function toPoll(dto: PollDto): Poll {
+  return {
+    id: dto.id,
+    question: dto.question,
+    multiple: dto.multiple,
+    sender: dto.sender,
+    options: dto.options.map((o) => ({ id: o.id, text: o.text, votes: o.votes })),
+    voters: dto.voters,
+    myVotes: dto.my_votes,
+    resultsVisible: dto.results_visible,
+    closed: dto.closed,
+    createdAt: Date.parse(dto.created_at),
+    mine: dto.mine,
+    canManage: dto.can_manage,
+  };
+}
+
+const toSettings = (dto: SettingsDto): RoomSettings => ({ ownerOnly: dto.owner_only, isOwner: dto.is_owner });
+
 const toSession = (dto: SessionDto): Session => ({ room: toRoom(dto.room), token: dto.token });
 
 /** What the room's live stream says. Items arrive already rendered for this member. */
@@ -68,6 +105,10 @@ export type RoomEvent =
   | { type: "snapshot"; items: Item[] }
   | { type: "item.created"; item: Item }
   | { type: "item.deleted"; id: string }
+  | { type: "polls"; polls: Poll[] }
+  | { type: "poll.updated"; poll: Poll }
+  | { type: "poll.deleted"; id: string }
+  | { type: "room.updated"; settings: RoomSettings }
   | { type: "member.revoked" }
   | { type: "room.gone" };
 
@@ -88,6 +129,14 @@ function parseEvent(block: string): RoomEvent | null {
       return { type: "item.created", item: toItem(body as ItemDto) };
     case "item.deleted":
       return { type: "item.deleted", id: String(body.id) };
+    case "polls":
+      return { type: "polls", polls: (body as PollDto[]).map(toPoll) };
+    case "poll.updated":
+      return { type: "poll.updated", poll: toPoll(body as PollDto) };
+    case "poll.deleted":
+      return { type: "poll.deleted", id: String(body.id) };
+    case "room.updated":
+      return { type: "room.updated", settings: toSettings(body as SettingsDto) };
     case "member.revoked":
     case "room.gone":
       return { type: name };
@@ -289,6 +338,57 @@ export const api = {
 
   async deleteItem(session: Session, id: string): Promise<void> {
     await call(`/rooms/${enc(session.room.code)}/items/${enc(id)}`, { method: "DELETE", token: session.token });
+  },
+
+  async getSettings(session: Session): Promise<RoomSettings> {
+    const res = await call(`/rooms/${enc(session.room.code)}/settings`, { token: session.token, cache: "no-store" });
+    return toSettings(await res.json());
+  },
+
+  async updateSettings(session: Session, ownerOnly: boolean): Promise<RoomSettings> {
+    const res = await call(`/rooms/${enc(session.room.code)}/settings`, {
+      method: "PATCH",
+      token: session.token,
+      ...json({ owner_only: ownerOnly }),
+    });
+    return toSettings(await res.json());
+  },
+
+  async listPolls(session: Session): Promise<Poll[]> {
+    const res = await call(`/rooms/${enc(session.room.code)}/polls`, { token: session.token, cache: "no-store" });
+    return ((await res.json()) as PollDto[]).map(toPoll);
+  },
+
+  /** `poll.id` is chosen here: sending the same poll again returns the first one, never a copy. */
+  async createPoll(session: Session, poll: NewPoll, sender: string): Promise<Poll> {
+    const res = await call(`/rooms/${enc(session.room.code)}/polls`, {
+      method: "POST",
+      token: session.token,
+      ...json({ ...poll, sender }),
+    });
+    return toPoll(await res.json());
+  },
+
+  /** Your whole answer: it replaces any earlier one. An empty list takes your vote back. */
+  async votePoll(session: Session, pollId: string, optionIds: string[]): Promise<Poll> {
+    const res = await call(`/rooms/${enc(session.room.code)}/polls/${enc(pollId)}/vote`, {
+      method: "PUT",
+      token: session.token,
+      ...json({ option_ids: optionIds }),
+    });
+    return toPoll(await res.json());
+  },
+
+  async closePoll(session: Session, pollId: string): Promise<Poll> {
+    const res = await call(`/rooms/${enc(session.room.code)}/polls/${enc(pollId)}/close`, {
+      method: "POST",
+      token: session.token,
+    });
+    return toPoll(await res.json());
+  },
+
+  async deletePoll(session: Session, pollId: string): Promise<void> {
+    await call(`/rooms/${enc(session.room.code)}/polls/${enc(pollId)}`, { method: "DELETE", token: session.token });
   },
 
   async downloadFile(session: Session, id: string): Promise<Blob> {

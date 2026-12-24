@@ -1,13 +1,20 @@
-import type { Item } from "@/lib/types";
+import type { Item, Poll } from "@/lib/types";
 import { ItemCard } from "./item-card";
+import { PollCard } from "./poll-card";
 
 type Props = {
   items: Item[];
+  polls: Poll[];
   loaded: boolean;
   now: number;
   onRemove: (ids: string[]) => void;
   onDownload: (item: Item) => Promise<string | null>;
+  onVote: (poll: Poll, optionIds: string[]) => Promise<string | null>;
+  onClosePoll: (poll: Poll) => Promise<string | null>;
+  onDeletePoll: (poll: Poll) => Promise<string | null>;
 };
+
+type Entry = { at: number } & ({ kind: "message"; items: Item[] } | { kind: "poll"; poll: Poll });
 
 /**
  * Items shared together (same batch id) become one message. The list is newest
@@ -32,8 +39,19 @@ function toMessages(items: Item[]): Item[][] {
   return messages.map((m) => (m.length > 1 ? [...m].sort((a, b) => order(a) - order(b) || a.createdAt - b.createdAt) : m));
 }
 
-export function ItemList({ items, loaded, now, onRemove, onDownload }: Props) {
-  if (!loaded && items.length === 0) {
+/** Messages and polls in one feed, newest first. A message counts from its newest item. */
+function toEntries(items: Item[], polls: Poll[]): Entry[] {
+  const messages: Entry[] = toMessages(items).map((m) => ({
+    kind: "message",
+    items: m,
+    at: Math.max(...m.map((i) => i.createdAt)),
+  }));
+  const asked: Entry[] = polls.map((poll) => ({ kind: "poll", poll, at: poll.createdAt }));
+  return [...messages, ...asked].sort((a, b) => b.at - a.at);
+}
+
+export function ItemList({ items, polls, loaded, now, onRemove, onDownload, onVote, onClosePoll, onDeletePoll }: Props) {
+  if (!loaded && items.length === 0 && polls.length === 0) {
     return (
       <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading">
         <div className="h-32 animate-pulse rounded-2xl bg-line/60" />
@@ -41,7 +59,7 @@ export function ItemList({ items, loaded, now, onRemove, onDownload }: Props) {
       </div>
     );
   }
-  if (items.length === 0) {
+  if (items.length === 0 && polls.length === 0) {
     return (
       <div className="rounded-2xl border-2 border-dashed border-line px-6 py-12 text-center">
         <p className="font-display text-xl font-bold">Nothing Here Yet</p>
@@ -53,15 +71,26 @@ export function ItemList({ items, loaded, now, onRemove, onDownload }: Props) {
   }
   return (
     <ul className="flex flex-col gap-3">
-      {toMessages(items).map((message) => (
-        <ItemCard
-          key={message[0].batchId ?? message[0].id}
-          items={message}
-          now={now}
-          onRemove={() => onRemove(message.map((i) => i.id))}
-          onDownload={onDownload}
-        />
-      ))}
+      {toEntries(items, polls).map((entry) =>
+        entry.kind === "poll" ? (
+          <PollCard
+            key={`poll-${entry.poll.id}`}
+            poll={entry.poll}
+            now={now}
+            onVote={onVote}
+            onClose={onClosePoll}
+            onDelete={onDeletePoll}
+          />
+        ) : (
+          <ItemCard
+            key={entry.items[0].batchId ?? entry.items[0].id}
+            items={entry.items}
+            now={now}
+            onRemove={() => onRemove(entry.items.map((i) => i.id))}
+            onDownload={onDownload}
+          />
+        ),
+      )}
     </ul>
   );
 }

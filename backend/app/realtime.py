@@ -39,18 +39,28 @@ from typing import Literal, Protocol
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 
 from app.core.redis import KEY_PREFIX
 from app.models.item import Item
+from app.models.room import Room
 
 log = logging.getLogger("app.realtime")
 
 CHANNEL = f"{KEY_PREFIX}events"
 
-EventName = Literal["item.created", "item.deleted", "member.revoked", "room.gone"]
+EventName = Literal[
+    "item.created",
+    "item.deleted",
+    "poll.created",
+    "poll.updated",
+    "poll.deleted",
+    "room.updated",
+    "member.revoked",
+    "room.gone",
+]
 # Events after which the stream ends: access is gone.
 TERMINAL: frozenset[str] = frozenset({"member.revoked", "room.gone"})
 
@@ -86,6 +96,10 @@ def _send_after_commit(session: Session) -> None:
 @event.listens_for(Session, "after_rollback")
 def _drop_after_rollback(session: Session) -> None:
     session.info.pop(_PENDING, None)
+
+
+def room_settings_json(owner_only: bool, is_owner: bool) -> str:
+    return json.dumps({"owner_only": owner_only, "is_owner": is_owner})
 
 
 # ---- the bus ---------------------------------------------------------------
@@ -346,6 +360,27 @@ class RoomEvents:
             data = json.dumps({"id": ref})
             for sub in subs:
                 sub.send(event_, data)
+        elif event_ in ("poll.created", "poll.updated"):
+            from app.services.polls import load_view, to_out as poll_out
+
+            async with self._sessions() as db:
+                view = await load_view(db, uuid.UUID(ref))
+            if view is None:
+                return  # deleted again; its "deleted" event follows
+            # One name for both: clients add the poll, or replace their copy.
+            for sub in subs:
+                sub.send("poll.updated", poll_out(view, sub).model_dump_json())
+        elif event_ == "poll.deleted":
+            data = json.dumps({"id": ref})
+            for sub in subs:
+                sub.send(event_, data)
+        elif event_ == "room.updated":
+            async with self._sessions() as db:
+                owner_only = await db.scalar(select(Room.owner_only).where(Room.id == room_id))
+            if owner_only is None:
+                return  # the room is gone; "room.gone" follows
+            for sub in subs:
+                sub.send(event_, room_settings_json(owner_only, sub.is_owner))
         elif event_ == "member.revoked":
             for sub in subs:
                 if sub.id == ref:

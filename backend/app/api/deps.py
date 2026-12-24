@@ -27,7 +27,16 @@ lookup_limiter = make_limiter("lookup", _settings.rate_limit_lookup_per_minute, 
 # Opening event streams: normal clients connect once and reconnect now and then.
 stream_limiter = make_limiter("stream", _settings.rate_limit_stream_per_minute, 60)
 health_limiter = make_limiter("health", _settings.rate_limit_health_per_minute, 60)
-ALL_LIMITERS = (create_room_limiter, join_limiter, items_limiter, lookup_limiter, stream_limiter, health_limiter)
+votes_limiter = make_limiter("votes", _settings.rate_limit_votes_per_minute, 60)
+ALL_LIMITERS = (
+    create_room_limiter,
+    join_limiter,
+    items_limiter,
+    lookup_limiter,
+    stream_limiter,
+    health_limiter,
+    votes_limiter,
+)
 
 # Docker's own health check calls the API from inside its container. Visitors
 # can't appear as loopback: nginx replaces any X-Forwarded-For they send.

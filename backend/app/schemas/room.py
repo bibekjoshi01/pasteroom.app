@@ -18,11 +18,13 @@ from app.core.text import clean_line
 
 
 def clean_label(value: object) -> object:
-    """Drop control characters (incl. NUL, which Postgres can't store) from one-line labels."""
-    return clean_line(value) if isinstance(value, str) else value
+    """Drop control characters (incl. NUL, which Postgres can't store) from one-line
+    labels, and trim them. Trimmed here, not by strip_whitespace: pydantic checks
+    min_length before that strips, so "   " would pass as a name."""
+    return clean_line(value).strip() if isinstance(value, str) else value
 
 
-# Order matters: clean first, then trim and check the length of what's left.
+# Order matters: clean and trim first, then check the length of what's left.
 RoomName = Annotated[
     str,
     BeforeValidator(clean_label),
@@ -76,4 +78,15 @@ class RoomSession(BaseModel):
 
     room: RoomPublic
     token: str
+    is_owner: bool
+
+
+class RoomSettingsUpdate(BaseModel):
+    owner_only: bool  # only the room's creator may share
+
+
+class RoomSettings(BaseModel):
+    """The room's settings, and what the asking member may do."""
+
+    owner_only: bool
     is_owner: bool

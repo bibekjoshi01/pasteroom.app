@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import anyio
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -124,3 +124,21 @@ async def join_room(db: AsyncSession, room: Room, password: str | None) -> RoomS
     session = add_member(db, room, is_owner=False)
     await db.commit()
     return session
+
+
+async def set_owner_only(db: AsyncSession, room: Room, owner_only: bool) -> bool:
+    """Turn "Only Admin Can Share" on or off. Returns the setting now in force.
+
+    One UPDATE that matches only when the value actually changes: repeating a
+    request (double click, retry) changes nothing and announces nothing.
+    """
+    changed = await db.scalar(
+        update(Room)
+        .where(Room.id == room.id, Room.owner_only.is_not(owner_only))
+        .values(owner_only=owner_only)
+        .returning(Room.id)
+    )
+    if changed is not None:
+        announce(db, room.id, "room.updated")
+    await db.commit()
+    return owner_only

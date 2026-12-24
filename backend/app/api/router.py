@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from app.api.routes import health, items, rooms
+from app.api.routes import health, items, polls, rooms
 
 api_router = APIRouter()
 
@@ -13,4 +13,5 @@ api_router.include_router(health.router)
 v1_router = APIRouter(prefix="/api/v1")
 v1_router.include_router(rooms.router)
 v1_router.include_router(items.router)
+v1_router.include_router(polls.router)
 api_router.include_router(v1_router)

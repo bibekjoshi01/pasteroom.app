@@ -149,14 +149,16 @@ def test_room_deleted_mid_request_is_404_not_500(
     client: TestClient, make_room: Callable[..., dict], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = make_room()
-    real_commit = item_service._commit_new
+    real_check = item_service.check_can_share
 
-    async def delete_room_first(db, item) -> None:
+    # The share locks the room's row from this check until it commits, so this
+    # is the last moment the room can vanish under it.
+    async def delete_room_first(db, member) -> None:
         async with test_engine.begin() as conn:
             await conn.execute(text("DELETE FROM rooms"))
-        await real_commit(db, item)  # the insert (and its event) must fail cleanly
+        await real_check(db, member)  # must fail cleanly
 
-    monkeypatch.setattr(item_service, "_commit_new", delete_room_first)
+    monkeypatch.setattr(item_service, "check_can_share", delete_room_first)
     response = share_text(client, session)
     assert response.status_code == 404
 

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, String
+from sqlalchemy import Boolean, DateTime, String, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.limits import CODE_MAX_LENGTH, ROOM_NAME_MAX
@@ -23,8 +23,15 @@ class Room(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # Indexed because the cleanup job searches by it.
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    # Set by the room's creator (its admin): only they may share. Everyone can
+    # still see, copy, download and vote.
+    owner_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     items: Mapped[list["Item"]] = relationship(  # noqa: F821
+        back_populates="room", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+    polls: Mapped[list["Poll"]] = relationship(  # noqa: F821
         back_populates="room", cascade="all, delete-orphan", passive_deletes=True
     )
 

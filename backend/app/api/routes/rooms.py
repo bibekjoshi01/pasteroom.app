@@ -19,10 +19,12 @@ from app.api.deps import (
 from app.core.config import get_settings
 from app.core.rate_limit import client_ip
 from app.core.time import utcnow
-from app.realtime import TERMINAL, StreamsUnavailable, Subscriber, TooManyStreams, get_hub
+from app.realtime import TERMINAL, StreamsUnavailable, Subscriber, TooManyStreams, get_hub, room_settings_json
 from app.schemas.item import ItemOut
-from app.schemas.room import RoomCreate, RoomJoin, RoomPublic, RoomSession
+from app.schemas.poll import PollOut
+from app.schemas.room import RoomCreate, RoomJoin, RoomPublic, RoomSession, RoomSettings, RoomSettingsUpdate
 from app.services import items as item_service
+from app.services import polls as poll_service
 from app.services import rooms as room_service
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
@@ -63,7 +65,24 @@ async def leave_room(member: RoomMember, db: DbSession) -> None:
     await room_service.revoke_member(db, member.id)
 
 
+@router.get("/{code}/settings", response_model=RoomSettings)
+async def room_settings(member: RoomMember) -> RoomSettings:
+    """The room's settings, and whether you are its creator (admin)."""
+    return RoomSettings(owner_only=member.room.owner_only, is_owner=member.is_owner)
+
+
+@router.patch("/{code}/settings", response_model=RoomSettings)
+async def update_settings(member: RoomMember, data: RoomSettingsUpdate, db: DbSession) -> RoomSettings:
+    """Only the room's creator. With `owner_only` on, other members can't share
+    (they can still view, copy, download and vote)."""
+    if not member.is_owner:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the room's admin can change its settings.")
+    owner_only = await room_service.set_owner_only(db, member.room, data.owner_only)
+    return RoomSettings(owner_only=owner_only, is_owner=True)
+
+
 _items_json = TypeAdapter(list[ItemOut])
+_polls_json = TypeAdapter(list[PollOut])
 
 
 def _sse(event: str, data: str) -> bytes:
@@ -71,14 +90,15 @@ def _sse(event: str, data: str) -> bytes:
     return f"event: {event}\ndata: {data}\n\n".encode()
 
 
-async def _event_stream(sub: Subscriber, snapshot: bytes, seconds_left: float) -> AsyncIterator[bytes]:
+async def _event_stream(sub: Subscriber, opening: list[bytes], seconds_left: float) -> AsyncIterator[bytes]:
     hub = get_hub()
     settings = get_settings()
     loop = asyncio.get_running_loop()
     room_ends = loop.time() + seconds_left
     stream_ends = min(room_ends, loop.time() + settings.realtime_stream_max_seconds)
     try:
-        yield _sse("snapshot", snapshot.decode())
+        for block in opening:
+            yield block
         while True:
             remaining = stream_ends - loop.time()
             if remaining <= 0:
@@ -107,10 +127,13 @@ async def _event_stream(sub: Subscriber, snapshot: bytes, seconds_left: float) -
 async def room_events(member: RoomMember, db: DbSession, request: Request) -> StreamingResponse:
     """Live updates for the room, as Server-Sent Events.
 
-    First event: `snapshot` (every item, newest first). Then `item.created`
-    (an item), `item.deleted` ({"id"}), and finally `member.revoked` or
+    It opens with the room's state: `room.updated` (its settings, and whether
+    you're its admin), `polls` (every poll, newest first), then `snapshot`
+    (every item, newest first). After that, changes: `item.created` (an item),
+    `item.deleted` ({"id"}), `poll.updated` (a new or changed poll),
+    `poll.deleted` ({"id"}), `room.updated`, and finally `member.revoked` or
     `room.gone`, after which the stream ends. `: ping` comments keep it alive.
-    Reconnect whenever it ends; each connection starts with a fresh snapshot.
+    Reconnect whenever it ends; each connection starts with a fresh state.
     """
     try:
         hub = get_hub()
@@ -124,7 +147,14 @@ async def room_events(member: RoomMember, db: DbSession, request: Request) -> St
     except TooManyStreams:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many open connections.", headers={"Retry-After": "30"})
     try:
-        snapshot = _items_json.dump_json(await item_service.list_items(db, member))
+        # Settings read fresh: the one on member.room was loaded before we subscribed.
+        await db.refresh(member.room, ["owner_only"])
+        opening = [
+            _sse("room.updated", room_settings_json(member.room.owner_only, member.is_owner)),
+            _sse("polls", _polls_json.dump_json(await poll_service.list_polls(db, member)).decode()),
+            # Last: clients count the stream as up once the snapshot arrives.
+            _sse("snapshot", _items_json.dump_json(await item_service.list_items(db, member)).decode()),
+        ]
     except BaseException:
         hub.unsubscribe(sub)
         raise
@@ -132,7 +162,7 @@ async def room_events(member: RoomMember, db: DbSession, request: Request) -> St
     await db.close()
     seconds_left = (member.room.expires_at - utcnow()).total_seconds()
     return StreamingResponse(
-        _event_stream(sub, snapshot, seconds_left),
+        _event_stream(sub, opening, seconds_left),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache, no-transform",

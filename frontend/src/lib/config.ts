@@ -41,3 +41,9 @@ export const CODE_MAX_LENGTH = 16;
 export const ROOM_NAME_MAX = 40;
 export const PASSWORD_MIN = 4;
 export const PASSWORD_MAX = 64;
+
+/** Polls. Only the room's admin can create them; everyone can vote. */
+export const POLL_QUESTION_MAX = 200;
+export const POLL_OPTION_MAX = 80;
+export const POLL_OPTIONS_MIN = 2;
+export const POLL_OPTIONS_MAX = 10;

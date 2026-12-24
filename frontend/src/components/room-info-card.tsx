@@ -3,8 +3,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import { formatCountdown, formatDateTime } from "@/lib/format";
-import type { RoomInfo } from "@/lib/types";
-import { CheckIcon, ClockIcon, CopyIcon, GlobeIcon, LockIcon } from "./icons";
+import type { RoomInfo, RoomSettings } from "@/lib/types";
+import { Switch } from "./controls";
+import { CheckIcon, ClockIcon, CopyIcon, GlobeIcon, LockIcon, UsersIcon } from "./icons";
 import { LABEL, LiveDot, type Status } from "./presence-badge";
 import { btnSmall, card } from "./ui";
 
@@ -15,6 +16,10 @@ type Props = {
   you: { name: string; status: Status };
   /** Leave for good on this browser (forgets your identity in the room). */
   onLeave: () => void;
+  /** null until the server has said (moments after opening the room). */
+  settings: RoomSettings | null;
+  /** The admin turns "Only Admin Can Share" on or off. Resolves to an error message, or null. */
+  onOwnerOnly: (ownerOnly: boolean) => Promise<string | null>;
   /** Without the card frame, for showing inside a dialog on small screens. */
   bare?: boolean;
 };
@@ -38,8 +43,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function RoomInfoCard({ room, origin, you, onLeave, bare = false }: Props) {
+export function RoomInfoCard({ room, origin, you, onLeave, settings, onOwnerOnly, bare = false }: Props) {
   const now = useSecondClock();
+  const [settingError, setSettingError] = useState<string | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
 
@@ -77,7 +83,23 @@ export function RoomInfoCard({ room, origin, you, onLeave, bare = false }: Props
         <Row label="You Appear As">
           <LiveDot status={you.status} /> <span className="max-w-[10rem] truncate">{you.name}</span>
           <span className="sr-only">, {LABEL[you.status]}</span>
+          {settings?.isOwner && (
+            <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[11px] font-semibold text-accent-text">Admin</span>
+          )}
         </Row>
+        {settings && !settings.isOwner && (
+          <Row label="Who Can Share">
+            {settings.ownerOnly ? (
+              <>
+                <LockIcon className="size-3.5" /> Admin Only
+              </>
+            ) : (
+              <>
+                <UsersIcon className="size-3.5" /> Everyone
+              </>
+            )}
+          </Row>
+        )}
         <Row label="Access">
           {room.isProtected ? (
             <>
@@ -96,6 +118,23 @@ export function RoomInfoCard({ room, origin, you, onLeave, bare = false }: Props
           <time dateTime={new Date(room.expiresAt).toISOString()}>{formatDateTime(room.expiresAt, now)}</time>
         </Row>
       </dl>
+
+      {settings?.isOwner && (
+        <div className="mt-3">
+          <Switch
+            id={bare ? "owner-only-dialog" : "owner-only"}
+            label="Only Admin Can Share"
+            description="Others can still view, copy, download and vote."
+            checked={settings.ownerOnly}
+            onChange={async (on) => setSettingError(await onOwnerOnly(on))}
+          />
+          {settingError && (
+            <p role="alert" className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
+              {settingError}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className={`mt-2 rounded-xl p-4 ${almostGone ? "bg-amber-500/10" : "bg-paper"}`}>
         <div className="flex items-center justify-between gap-3">

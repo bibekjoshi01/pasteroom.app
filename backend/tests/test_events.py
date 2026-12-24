@@ -110,7 +110,11 @@ def stream(client: httpx2.Client, session: dict) -> Iterator[Events]:
         assert response.status_code == 200, response.read()
         assert response.headers["content-type"].startswith("text/event-stream")
         assert response.headers["x-accel-buffering"] == "no"
-        yield Events(response.iter_lines())
+        events = Events(response.iter_lines())
+        # The room's state opens every stream; the items' snapshot follows.
+        assert events.next()[0] == "room.updated"
+        assert events.next()[0] == "polls"
+        yield events
 
 
 def test_stream_needs_a_valid_token(server: httpx2.Client) -> None:
@@ -219,3 +223,85 @@ def test_slow_subscriber_is_dropped_not_buffered_forever() -> None:
         assert await sub.queue.get() is None  # only the "close" marker is left
 
     run(go())
+
+
+def test_stream_opens_with_settings_and_polls(server: httpx2.Client) -> None:
+    owner = create(server)
+    guest = join(server, owner)
+    code = owner["room"]["code"]
+    server.patch(f"/api/v1/rooms/{code}/settings", json={"owner_only": True}, headers=auth(owner))
+    poll = server.post(
+        f"/api/v1/rooms/{code}/polls",
+        json={"question": "Lunch?", "options": ["Pizza", "Sushi"], "sender": "Red Otter"},
+        headers=auth(owner),
+    ).json()
+
+    with server.stream("GET", f"/api/v1/rooms/{code}/events", headers=auth(guest)) as response:
+        events = Events(response.iter_lines())
+        assert events.next() == ("room.updated", {"owner_only": True, "is_owner": False})
+        name, polls = events.next()
+        assert name == "polls" and [p["id"] for p in polls] == [poll["id"]]
+        assert events.next() == ("snapshot", [])
+
+
+def test_settings_and_polls_change_live(server: httpx2.Client) -> None:
+    owner = create(server)
+    guest = join(server, owner)
+    code = owner["room"]["code"]
+
+    with stream(server, owner) as owner_events, stream(server, guest) as guest_events:
+        assert owner_events.next()[0] == "snapshot"
+        assert guest_events.next()[0] == "snapshot"
+
+        server.patch(f"/api/v1/rooms/{code}/settings", json={"owner_only": True}, headers=auth(owner))
+        # Each member hears it with their own role.
+        assert owner_events.next() == ("room.updated", {"owner_only": True, "is_owner": True})
+        assert guest_events.next() == ("room.updated", {"owner_only": True, "is_owner": False})
+
+        poll = server.post(
+            f"/api/v1/rooms/{code}/polls",
+            json={"question": "Lunch?", "options": ["Pizza", "Sushi"], "sender": "Red Otter"},
+            headers=auth(owner),
+        ).json()
+        name, seen = guest_events.next()
+        assert name == "poll.updated" and seen["id"] == poll["id"] and seen["can_manage"] is False
+        assert owner_events.next()[1]["can_manage"] is True
+
+        pizza = poll["options"][0]["id"]
+        server.put(f"/api/v1/rooms/{code}/polls/{poll['id']}/vote", json={"option_ids": [pizza]}, headers=auth(guest))
+        _, for_guest = guest_events.next()
+        _, for_owner = owner_events.next()
+        assert for_guest["my_votes"] == [pizza] and for_owner["my_votes"] == []
+        assert for_owner["options"][0]["votes"] == 1  # the admin sees results
+
+        server.post(f"/api/v1/rooms/{code}/polls/{poll['id']}/close", headers=auth(owner))
+        assert guest_events.next()[1]["closed"] is True
+        assert owner_events.next()[1]["closed"] is True
+
+        server.delete(f"/api/v1/rooms/{code}/polls/{poll['id']}", headers=auth(owner))
+        assert guest_events.next() == ("poll.deleted", {"id": poll["id"]})
+
+
+def test_repeated_changes_announce_nothing(server: httpx2.Client) -> None:
+    owner = create(server)
+    code = owner["room"]["code"]
+    poll = server.post(
+        f"/api/v1/rooms/{code}/polls",
+        json={"question": "Lunch?", "options": ["Pizza", "Sushi"], "sender": "Red Otter"},
+        headers=auth(owner),
+    ).json()
+    pizza = poll["options"][0]["id"]
+
+    with stream(server, owner) as events:
+        assert events.next()[0] == "snapshot"
+        for _ in range(2):  # the same setting and the same vote, twice each
+            server.patch(f"/api/v1/rooms/{code}/settings", json={"owner_only": False}, headers=auth(owner))
+            server.put(
+                f"/api/v1/rooms/{code}/polls/{poll['id']}/vote", json={"option_ids": [pizza]}, headers=auth(owner)
+            )
+        share(server, owner, "marker")
+
+        # Only one event for the vote; nothing for the unchanged setting; then the marker.
+        assert events.next()[0] == "poll.updated"
+        name, item = events.next()
+        assert name == "item.created" and item["text"] == "marker"

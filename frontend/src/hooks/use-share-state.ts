@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { api, ApiError, UploadCancelled, type RoomEvent, type Session } from "@/lib/api";
+import { api, ApiError, UploadCancelled, type NewPoll, type RoomEvent, type Session } from "@/lib/api";
 import { isValidCode, normalizeCode } from "@/lib/code";
 import {
   CODE_MAX_LENGTH,
@@ -16,7 +16,7 @@ import {
 } from "@/lib/config";
 import { generateDeviceName } from "@/lib/device";
 import { formatBytes } from "@/lib/format";
-import type { CreateRoomInput, FieldError, Item, JoinResult, RoomInfo } from "@/lib/types";
+import type { CreateRoomInput, FieldError, Item, JoinResult, Poll, RoomInfo, RoomSettings } from "@/lib/types";
 
 /**
  * All app state and every server call. Components only render what this returns
@@ -178,6 +178,24 @@ export type UploadState = {
 
 const noopSubscribe = () => () => {};
 
+const newestFirst = (a: { createdAt: number }, b: { createdAt: number }) => b.createdAt - a.createdAt;
+
+/** Add a poll, or replace our copy of it. */
+function upsertPoll(all: Poll[], poll: Poll): Poll[] {
+  return all.some((p) => p.id === poll.id) ? all.map((p) => (p.id === poll.id ? poll : p)) : [poll, ...all].sort(newestFirst);
+}
+
+/** How a poll looks right after this device votes, before the server confirms it. */
+function withVote(poll: Poll, optionIds: string[]): Poll {
+  const before = new Set(poll.myVotes);
+  const after = new Set(optionIds);
+  const voters = poll.voters + (after.size > 0 ? 1 : 0) - (before.size > 0 ? 1 : 0);
+  const options = poll.options.map((o) =>
+    o.votes === null ? o : { ...o, votes: o.votes + (after.has(o.id) ? 1 : 0) - (before.has(o.id) ? 1 : 0) },
+  );
+  return { ...poll, myVotes: optionIds, voters, options };
+}
+
 /** What the server renders with: no storage, no URL, nobody in a room yet. */
 const SERVER_BOOT: Boot = {
   now: 0,
@@ -199,6 +217,9 @@ export function useShareState() {
   const [roomExpiryMs, setRoomExpiryMs] = useState(boot.roomExpiryMs);
   const [session, setSession] = useState<Session | null>(boot.session);
   const [items, setItems] = useState<Item[]>([]);
+  const [polls, setPolls] = useState<Poll[]>([]);
+  // null until the server says (the first thing every stream sends).
+  const [settings, setSettings] = useState<RoomSettings | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [offline, setOffline] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -247,6 +268,8 @@ export function useShareState() {
     saveSession(null);
     setSession(null);
     setItems([]);
+    setPolls([]);
+    setSettings(null);
     setLoaded(false);
     setOffline(false);
     setNotice(message);
@@ -272,6 +295,8 @@ export function useShareState() {
       saveSession(null);
       setSession(null);
       setItems([]);
+      setPolls([]);
+      setSettings(null);
       setLoaded(false);
       setOffline(false);
       setNotice(message);
@@ -290,6 +315,18 @@ export function useShareState() {
           break;
         case "item.deleted":
           setItems((all) => all.filter((i) => i.id !== event.id));
+          break;
+        case "polls":
+          setPolls(event.polls);
+          break;
+        case "poll.updated":
+          setPolls((all) => upsertPoll(all, event.poll));
+          break;
+        case "poll.deleted":
+          setPolls((all) => all.filter((p) => p.id !== event.id));
+          break;
+        case "room.updated":
+          setSettings(event.settings);
           break;
         case "member.revoked":
           closeRoom(`You left “${current.room.name}”.`);
@@ -368,11 +405,12 @@ export function useShareState() {
       if (failures >= FALLBACK_AFTER_FAILURES) {
         // Streams keep failing (offline, or a proxy that buffers them): stay
         // up to date with plain requests until one gets through again.
-        api
-          .listItems(current)
-          .then((list) => {
+        Promise.all([api.listItems(current), api.listPolls(current), api.getSettings(current)])
+          .then(([list, pollList, roomSettings]) => {
             if (stopped) return;
             setItems(list);
+            setPolls(pollList);
+            setSettings(roomSettings);
             setLoaded(true);
           })
           .catch(() => {});
@@ -424,6 +462,8 @@ export function useShareState() {
     saveSession(next);
     remember(next);
     setItems([]);
+    setPolls([]);
+    setSettings(null);
     setLoaded(false);
     setNotice(null);
     setNow(Date.now());
@@ -518,6 +558,87 @@ export function useShareState() {
       setItems((all) =>
         [...all, ...kept.filter((k) => !all.some((i) => i.id === k.id))].sort((a, b) => b.createdAt - a.createdAt),
       );
+    }
+  }
+
+  /** The admin turns "Only Admin Can Share" on or off. Returns an error message, or null. */
+  async function setOwnerOnly(ownerOnly: boolean): Promise<string | null> {
+    if (!session || !settings) return null;
+    const before = settings;
+    setSettings({ ...settings, ownerOnly }); // the switch moves at once
+    try {
+      setSettings(await api.updateSettings(session, ownerOnly));
+      return null;
+    } catch (error) {
+      setSettings(before);
+      return messageOf(error);
+    }
+  }
+
+  /** Re-reads the polls after a failed change, so what's shown is what the server has. */
+  async function resyncPolls(current: Session) {
+    try {
+      setPolls(await api.listPolls(current));
+    } catch {
+      /* the live stream catches up when it reconnects */
+    }
+  }
+
+  /**
+   * Creates a poll (admin only). `poll.id` is made once per draft by the caller:
+   * if a retry follows a create whose answer got lost, the server returns that
+   * same poll instead of making a second one. Returns an error message, or null.
+   */
+  async function createPoll(poll: NewPoll): Promise<string | null> {
+    if (!session) return null;
+    try {
+      const created = await api.createPoll(session, poll, boot.device);
+      setPolls((all) => upsertPoll(all, created));
+      return null;
+    } catch (error) {
+      return messageOf(error);
+    }
+  }
+
+  /** Sends this device's whole answer (it replaces the last one). [] takes the vote back. */
+  async function votePoll(poll: Poll, optionIds: string[]): Promise<string | null> {
+    if (!session) return null;
+    const current = session;
+    setPolls((all) => all.map((p) => (p.id === poll.id ? withVote(p, optionIds) : p)));
+    try {
+      const updated = await api.votePoll(current, poll.id, optionIds);
+      setPolls((all) => upsertPoll(all, updated));
+      return null;
+    } catch (error) {
+      await resyncPolls(current); // closed or deleted meanwhile, or not sent at all
+      return messageOf(error);
+    }
+  }
+
+  async function closePoll(poll: Poll): Promise<string | null> {
+    if (!session) return null;
+    const current = session;
+    try {
+      const updated = await api.closePoll(current, poll.id);
+      setPolls((all) => upsertPoll(all, updated));
+      return null;
+    } catch (error) {
+      await resyncPolls(current);
+      return messageOf(error);
+    }
+  }
+
+  async function deletePoll(poll: Poll): Promise<string | null> {
+    if (!session) return null;
+    const current = session;
+    setPolls((all) => all.filter((p) => p.id !== poll.id)); // feels instant
+    try {
+      await api.deletePoll(current, poll.id);
+      return null;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null; // already gone
+      await resyncPolls(current);
+      return messageOf(error);
     }
   }
 
@@ -654,6 +775,8 @@ export function useShareState() {
     roomExpiryMs,
     room,
     items: items.filter((i) => i.expiresAt > now),
+    polls,
+    settings,
     loaded,
     offline,
     notice: shownNotice,
@@ -670,6 +793,11 @@ export function useShareState() {
     shareFiles,
     removeItems,
     downloadItem,
+    setOwnerOnly,
+    createPoll,
+    votePoll,
+    closePoll,
+    deletePoll,
     createRoom,
     joinRoom,
     leaveRoom,

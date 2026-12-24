@@ -111,7 +111,7 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=False,  # we authenticate with a header token, not cookies
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],  # every method a route uses
         allow_headers=["Authorization", "Content-Type"],
         expose_headers=["Content-Disposition", "Retry-After", "X-Request-ID"],
     )

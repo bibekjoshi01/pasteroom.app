@@ -10,6 +10,34 @@ export type Item = {
   batchId: string | null; // items shared together (one Share) have the same id and show as one message
 } & ({ kind: "text"; text: string } | { kind: "file"; file: FileInfo });
 
+export type PollOption = {
+  id: string;
+  text: string;
+  votes: number | null; // null while results are hidden from you (until you vote)
+};
+
+/** A question the room's admin asked. Everyone in the room can vote. */
+export type Poll = {
+  id: string;
+  question: string;
+  multiple: boolean; // may pick several options
+  sender: string;
+  options: PollOption[];
+  voters: number; // people who voted; percentages are of this
+  myVotes: string[]; // option ids
+  resultsVisible: boolean; // after you vote, always for the admin, for everyone once closed
+  closed: boolean;
+  createdAt: number; // epoch ms
+  mine: boolean;
+  canManage: boolean; // close or delete it (the room's admin)
+};
+
+/** Who may do what in the room, as the server last said. */
+export type RoomSettings = {
+  ownerOnly: boolean; // only the admin can share
+  isOwner: boolean; // this device created the room (its admin)
+};
+
 /** What the UI is allowed to know about a room. Never includes the password. */
 export type RoomInfo = {
   code: string;

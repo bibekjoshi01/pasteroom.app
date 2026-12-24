@@ -20,6 +20,16 @@ export function RoomView({ state, room }: { state: ShareState; room: RoomInfo })
   const [infoOpen, setInfoOpen] = useState(false);
   const status = state.offline ? "offline" : state.loaded ? "online" : "connecting";
   const you = { name: state.device, status } as const;
+  const isOwner = state.settings?.isOwner ?? false;
+  const locked = (state.settings?.ownerOnly ?? false) && !isOwner;
+  const info = {
+    room,
+    origin: state.origin,
+    you,
+    onLeave: state.leaveRoom,
+    settings: state.settings,
+    onOwnerOnly: state.setOwnerOnly,
+  };
 
   return (
     <div className="flex flex-1 flex-col">
@@ -57,23 +67,33 @@ export function RoomView({ state, room }: { state: ShareState; room: RoomInfo })
 
       <div className="mx-auto grid w-full max-w-6xl flex-1 items-start gap-6 px-5 py-6 lg:grid-cols-[1fr_20rem]">
         <main className="flex min-w-0 flex-col gap-4">
-          <Composer onShareText={state.shareText} onShareFiles={state.shareFiles} />
+          <Composer
+            onShareText={state.shareText}
+            onShareFiles={state.shareFiles}
+            isOwner={isOwner}
+            locked={locked}
+            onCreatePoll={state.createPoll}
+          />
           <ItemList
             items={state.items}
+            polls={state.polls}
             loaded={state.loaded}
             now={state.now}
             onRemove={state.removeItems}
             onDownload={state.downloadItem}
+            onVote={state.votePoll}
+            onClosePoll={state.closePoll}
+            onDeletePoll={state.deletePoll}
           />
         </main>
         <aside className="hidden lg:sticky lg:top-24 lg:block">
-          <RoomInfoCard room={room} origin={state.origin} you={you} onLeave={state.leaveRoom} />
+          <RoomInfoCard {...info} />
         </aside>
       </div>
       <ScrollToTop />
       {infoOpen && (
         <Modal title={room.name} onClose={() => setInfoOpen(false)}>
-          <RoomInfoCard room={room} origin={state.origin} you={you} onLeave={state.leaveRoom} bare />
+          <RoomInfoCard {...info} bare />
         </Modal>
       )}
     </div>
