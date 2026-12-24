@@ -29,16 +29,16 @@ export function CreatePollDialog({ onCreate, onClose }: Props) {
   const [questionError, setQuestionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
-  // An option field to focus once it exists (it was just added or moved).
-  const [focusAt, setFocusAt] = useState<number | null>(null);
+  // An option field to focus once the options re-render (it was just added or moved).
+  const focusAt = useRef<number | null>(null);
 
   // Layout effect: runs before the browser handles the next key, so nothing
   // typed straight after Enter lands in the wrong field or gets lost.
   useLayoutEffect(() => {
-    if (focusAt === null) return;
-    inputs.current[focusAt]?.focus();
-    setFocusAt(null);
-  }, [focusAt]);
+    if (focusAt.current === null) return;
+    inputs.current[focusAt.current]?.focus();
+    focusAt.current = null;
+  }, [options]);
 
   const filled = options.map((o) => o.trim()).filter(Boolean);
   // Index of an earlier option with the same text, for each option (or -1).
@@ -52,7 +52,7 @@ export function CreatePollDialog({ onCreate, onClose }: Props) {
   function focusOption(n: number, rendered = true) {
     const input = rendered ? inputs.current[n] : null;
     if (input) input.focus();
-    else setFocusAt(n);
+    else focusAt.current = n;
   }
 
   function setOption(n: number, value: string) {
