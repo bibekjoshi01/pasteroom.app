@@ -1,3 +1,4 @@
+
 from collections.abc import Callable
 
 import pytest
@@ -323,3 +324,53 @@ def test_bad_batch_id_is_rejected(client: TestClient, make_room: Callable[..., d
     )
 
     assert bad.status_code == 422
+
+
+def update_text(client: TestClient, session: dict, item_id: str, new_text: str):
+    code = session["room"]["code"]
+    return client.patch(
+        f"/api/v1/rooms/{code}/items/{item_id}",
+        json={"text": new_text},
+        headers=auth(session),
+    )
+
+
+def test_author_can_edit_own_text(client: TestClient, make_room: Callable[..., dict]) -> None:
+    owner = make_room()
+    item = share_text(client, owner, "original text").json()
+
+    response = update_text(client, owner, item["id"], "updated text")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["text"] == "updated text"
+    assert response.json()["can_edit"] is True
+
+
+def test_owner_cannot_edit_guests_text(client: TestClient, make_room: Callable[..., dict]) -> None:
+    owner = make_room()
+    guest = join(client, owner)
+    item = share_text(client, guest, "guest text").json()
+
+    response = update_text(client, owner, item["id"], "changed by owner")
+
+    assert response.status_code == 403
+    items = client.get(
+        f"/api/v1/rooms/{owner['room']['code']}/items",
+        headers=auth(owner),
+    ).json()
+    assert items[0]["text"] == "guest text"
+
+
+def test_guest_cannot_edit_others_text(client: TestClient, make_room: Callable[..., dict]) -> None:
+    owner = make_room()
+    alice, bob = join(client, owner), join(client, owner)
+    item = share_text(client, alice, "alice text").json()
+
+    response = update_text(client, bob, item["id"], "changed by bob")
+
+    assert response.status_code == 403
+    items = client.get(
+        f"/api/v1/rooms/{owner['room']['code']}/items",
+        headers=auth(bob),
+    ).json()
+    assert items[0]["text"] == "alice text"

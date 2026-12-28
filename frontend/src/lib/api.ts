@@ -1,3 +1,4 @@
+
 /**
  * Typed client for the PasteRoom API. Every network call goes through here,
  * so components never deal with URLs, headers or raw JSON.
@@ -30,6 +31,7 @@ type ItemDto = {
   expires_at: string;
   mine: boolean;
   can_delete: boolean;
+  can_edit: boolean;
 };
 
 type PollDto = {
@@ -70,6 +72,7 @@ function toItem(dto: ItemDto): Item {
     expiresAt: Date.parse(dto.expires_at),
     mine: dto.mine,
     canDelete: dto.can_delete,
+    canEdit: dto.can_edit,
     batchId: dto.batch_id ?? null,
   };
   if (dto.kind === "file" && dto.file) {
@@ -104,6 +107,7 @@ const toSession = (dto: SessionDto): Session => ({ room: toRoom(dto.room), token
 export type RoomEvent =
   | { type: "snapshot"; items: Item[] }
   | { type: "item.created"; item: Item }
+  | { type: "item.updated"; item: Item }
   | { type: "item.deleted"; id: string }
   | { type: "polls"; polls: Poll[] }
   | { type: "poll.updated"; poll: Poll }
@@ -127,7 +131,9 @@ function parseEvent(block: string): RoomEvent | null {
       return { type: "snapshot", items: (body as ItemDto[]).map(toItem) };
     case "item.created":
       return { type: "item.created", item: toItem(body as ItemDto) };
-    case "item.deleted":
+    case "item.updated":
+  return { type: "item.updated", item: toItem(body as ItemDto) };
+      case "item.deleted":
       return { type: "item.deleted", id: String(body.id) };
     case "polls":
       return { type: "polls", polls: (body as PollDto[]).map(toPoll) };
@@ -338,6 +344,15 @@ export const api = {
 
   async deleteItem(session: Session, id: string): Promise<void> {
     await call(`/rooms/${enc(session.room.code)}/items/${enc(id)}`, { method: "DELETE", token: session.token });
+  },
+
+  async editText(session: Session, id: string, text: string): Promise<Item> {
+    const res = await call(`/rooms/${enc(session.room.code)}/items/${enc(id)}`, {
+      method: "PATCH",
+      token: session.token,
+      ...json({ text }),
+    });
+    return toItem(await res.json());
   },
 
   async getSettings(session: Session): Promise<RoomSettings> {

@@ -80,6 +80,7 @@ export function RoomView({ state, room }: { state: ShareState; room: RoomInfo })
             loaded={state.loaded}
             now={state.now}
             onRemove={state.removeItems}
+            onEdit={state.editText}
             onDownload={state.downloadItem}
             onVote={state.votePoll}
             onClosePoll={state.closePoll}

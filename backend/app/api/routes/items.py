@@ -8,7 +8,7 @@ from app.api.deps import ROOM_GONE, DbSession, RoomMember, Storage, items_limite
 from app.core.config import get_settings
 from app.core.limits import SENDER_MAX
 from app.core.text import clean_line
-from app.schemas.item import ItemOut, TextItemCreate
+from app.schemas.item import ItemOut, TextItemCreate, TextItemUpdate
 from app.schemas.room import check_expiry
 from app.services import items as item_service
 from app.storage import FileTooLarge
@@ -115,6 +115,27 @@ async def download_file(member: RoomMember, item_id: uuid.UUID, db: DbSession, s
         headers={"X-Content-Type-Options": "nosniff"},
     )
 
+
+@router.patch("/{item_id}", response_model=ItemOut)
+async def edit_item(
+    member: RoomMember,
+    item_id: uuid.UUID,
+    data: TextItemUpdate,
+    db: DbSession,
+) -> ItemOut:
+    """Edit a text item only if you are its original author."""
+    item = await item_service.get_item(db, member.room, item_id)
+
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, ITEM_GONE)
+
+    if not item_service.can_edit(item, member):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "You can only edit your own text items.",
+        )
+
+    return await item_service.edit_text(db, item, data.text, member)
 
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_item(member: RoomMember, item_id: uuid.UUID, db: DbSession, storage: Storage) -> Response:
