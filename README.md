@@ -132,7 +132,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-PasteRoom is licensed under the [Apache License 2.0](LICENSE). You may use,
-change and share the code, including commercially, as long as you keep the
-license and the [NOTICE](NOTICE) file, which credits PasteRoom, with any copy
-or work based on it.
+The source is public so that you can learn from it, contribute, and check how it
+handles your data. You may use it for learning and personal use. Selling it, or any
+commercial use, needs written permission from the owner. See [LICENSE](LICENSE).
+
+Earlier versions were released under the Apache License 2.0. See [NOTICE](NOTICE).

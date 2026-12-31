@@ -40,5 +40,6 @@ a chance to fix it before it's disclosed.
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the
-[Apache License 2.0](LICENSE), the same as the rest of the project.
+By contributing, you agree to section 4 of the [LICENSE](LICENSE): you keep the
+copyright of your work, and the owner may use it in the project under any terms,
+including commercially.
