@@ -8,6 +8,7 @@ type Props = {
   loaded: boolean;
   now: number;
   onRemove: (ids: string[]) => void;
+  onEdit: (id: string, text: string) => Promise<string | null>;
   onDownload: (item: Item) => Promise<string | null>;
   onVote: (poll: Poll, optionIds: string[]) => Promise<string | null>;
   onClosePoll: (poll: Poll) => Promise<string | null>;
@@ -50,7 +51,7 @@ function toEntries(items: Item[], polls: Poll[]): Entry[] {
   return [...messages, ...asked].sort((a, b) => b.at - a.at);
 }
 
-export function ItemList({ items, polls, loaded, now, onRemove, onDownload, onVote, onClosePoll, onDeletePoll }: Props) {
+export function ItemList({ items, polls, loaded, now, onRemove, onEdit, onDownload, onVote, onClosePoll, onDeletePoll }: Props) {
   if (!loaded && items.length === 0 && polls.length === 0) {
     return (
       <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading">
@@ -87,6 +88,7 @@ export function ItemList({ items, polls, loaded, now, onRemove, onDownload, onVo
             items={entry.items}
             now={now}
             onRemove={() => onRemove(entry.items.map((i) => i.id))}
+            onEdit={onEdit}
             onDownload={onDownload}
           />
         ),

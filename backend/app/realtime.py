@@ -1,3 +1,4 @@
+
 """Real-time room updates: Server-Sent Events, fanned out through a message bus.
 
 How an update travels:
@@ -14,8 +15,9 @@ The bus:
 Rules that keep it correct and cheap:
 - Services `announce()` events on their database session; they are sent only
   after the transaction commits, and dropped if it rolls back.
-- Payloads are tiny ids. For a new item, each process loads it once and renders
-  it per subscriber (`mine` and `can_delete` depend on who's asking).
+- Payloads are tiny ids. For a new or updated item, each process loads it once
+  and renders it per subscriber (`mine`, `can_delete`, and `can_edit` depend
+  on who's asking).
 - Events are published and handled in order by one task each, so "created"
   can't overtake a following "deleted".
 - Open streams hold no database connection.
@@ -53,6 +55,7 @@ CHANNEL = f"{KEY_PREFIX}events"
 
 EventName = Literal[
     "item.created",
+    "item.updated",
     "item.deleted",
     "poll.created",
     "poll.updated",
@@ -64,7 +67,7 @@ EventName = Literal[
 # Events after which the stream ends: access is gone.
 TERMINAL: frozenset[str] = frozenset({"member.revoked", "room.gone"})
 
-QUEUE_SIZE = 256  # events waiting for one slow subscriber before it's dropped
+QUEUE_SIZE = 256  # events waiting for one slow subscriber before they're dropped
 _PENDING = "pasteroom_pending_events"
 
 
@@ -347,7 +350,7 @@ class RoomEvents:
         if not subs:
             return  # nobody here is watching this room
 
-        if event_ == "item.created":
+        if event_ in ("item.created", "item.updated"):
             from app.services.items import to_out  # avoid an import cycle
 
             async with self._sessions() as db:

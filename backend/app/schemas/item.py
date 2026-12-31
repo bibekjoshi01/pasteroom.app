@@ -34,6 +34,15 @@ class TextItemCreate(BaseModel):
             raise ValueError("must not be blank")
         return value
 
+class TextItemUpdate(BaseModel):
+    text: Annotated[str, BeforeValidator(_clean_text), Field(min_length=1, max_length=TEXT_MAX)]
+
+    @field_validator("text")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value
 
 class FileInfo(BaseModel):
     name: str
@@ -53,3 +62,4 @@ class ItemOut(BaseModel):
     # Relative to whoever is asking:
     mine: bool  # shared from this device
     can_delete: bool  # their own item, or they own the room
+    can_edit: bool  # only the original author can edit their own text

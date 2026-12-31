@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useRef, useState } from "react";
@@ -17,17 +18,22 @@ type Props = {
   items: Item[];
   now: number;
   onRemove: () => void;
+  onEdit: (id: string, text: string) => Promise<string | null>;
   onDownload: (item: Item) => Promise<string | null>;
 };
 
 /** How many file names the delete dialog lists before "and N more". */
 const PREVIEW_FILES = 3;
 
-export function ItemCard({ items, now, onRemove, onDownload }: Props) {
+export function ItemCard({ items, now, onRemove, onEdit, onDownload }: Props) {
   const [copied, setCopied] = useState(false);
-  const [downloading, setDownloading] = useState<string | null>(null); // item id
+  const [downloading, setDownloading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
   const trashRef = useRef<HTMLButtonElement>(null);
 
   const first = items[0];
@@ -37,7 +43,6 @@ export function ItemCard({ items, now, onRemove, onDownload }: Props) {
   const single = items.length === 1;
   const canDelete = items.every((i) => i.canDelete);
 
-  // The dialog unmounts rather than closing itself, so hand focus back to the trash button.
   function closeConfirm() {
     setConfirming(false);
     trashRef.current?.focus();
@@ -57,6 +62,34 @@ export function ItemCard({ items, now, onRemove, onDownload }: Props) {
     } catch {
       /* clipboard needs a secure context (https or localhost) */
     }
+  }
+
+  function startEditing(item: TextItem) {
+    setEditingId(item.id);
+    setEditDraft(item.text);
+    setEditError(null);
+  }
+
+  function cancelEditing() {
+    setEditingId(null);
+    setEditDraft("");
+    setEditError(null);
+  }
+
+  async function saveEdit(item: TextItem) {
+    setSavingEdit(true);
+    setEditError(null);
+
+    const result = await onEdit(item.id, editDraft);
+
+    setSavingEdit(false);
+
+    if (result) {
+      setEditError(result);
+      return;
+    }
+
+    cancelEditing();
   }
 
   return (
@@ -99,7 +132,7 @@ export function ItemCard({ items, now, onRemove, onDownload }: Props) {
               </button>
             )
           )}
-          {/* Only your own items, or any item if you created the room. */}
+
           {canDelete && (
             <button
               type="button"
@@ -119,25 +152,82 @@ export function ItemCard({ items, now, onRemove, onDownload }: Props) {
       </div>
 
       {texts.length > 0 && (
-        <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-paper p-4 font-mono text-sm leading-relaxed">
-          {linkify(text).map((part, n) =>
-            part.href ? (
-              <a
-                key={n}
-                href={part.href}
-                target="_blank"
-                // noopener: the new tab can't reach back into this one.
-                // noreferrer: the site doesn't learn which room the link came from.
-                rel="noopener noreferrer nofollow"
-                className="text-accent-text underline decoration-accent/40 underline-offset-2 transition-colors hover:decoration-accent"
-              >
-                {part.text}
-              </a>
-            ) : (
-              part.text
-            ),
-          )}
-        </pre>
+        <div className="mt-3 flex flex-col gap-3">
+          {texts.map((item) => (
+            <div key={item.id} className="min-w-0">
+              {editingId === item.id ? (
+                <div className="flex flex-col gap-2">
+                  <textarea
+                    value={editDraft}
+                    onChange={(e) => setEditDraft(e.target.value)}
+                    disabled={savingEdit}
+                    aria-label="Edit shared text"
+                    className="min-h-32 w-full resize-y rounded-xl border border-line bg-paper p-4 font-mono text-sm leading-relaxed outline-none focus:border-accent"
+                    autoFocus
+                  />
+
+                  {editError && (
+                    <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                      {editError}
+                    </p>
+                  )}
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={cancelEditing}
+                      disabled={savingEdit}
+                      className={btnGhost}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void saveEdit(item)}
+                      disabled={savingEdit || !editDraft.trim()}
+                      className={btnSmall}
+                    >
+                      {savingEdit ? "Saving…" : "Save"}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-paper p-4 font-mono text-sm leading-relaxed">
+                    {linkify(item.text).map((part, n) =>
+                      part.href ? (
+                        <a
+                          key={n}
+                          href={part.href}
+                          target="_blank"
+                          rel="noopener noreferrer nofollow"
+                          className="text-accent-text underline decoration-accent/40 underline-offset-2 transition-colors hover:decoration-accent"
+                        >
+                          {part.text}
+                        </a>
+                      ) : (
+                        part.text
+                      ),
+                    )}
+                  </pre>
+
+                  {item.canEdit && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => startEditing(item)}
+                        className={btnSmall}
+                        aria-label="Edit your shared text"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
       )}
 
       {files.length > 0 && (
@@ -151,7 +241,6 @@ export function ItemCard({ items, now, onRemove, onDownload }: Props) {
                 </p>
                 <p className="text-xs text-muted">{formatBytes(item.file.size)}</p>
               </div>
-              {/* A lone file has its Download button up top; in a message, each file has its own. */}
               {!single && (
                 <button
                   type="button"
@@ -162,7 +251,9 @@ export function ItemCard({ items, now, onRemove, onDownload }: Props) {
                   className={`${btnSmall} shrink-0`}
                 >
                   <DownloadIcon />
-                  <span className="hidden sm:inline">{downloading === item.id ? "Downloading…" : "Download"}</span>
+                  <span className="hidden sm:inline">
+                    {downloading === item.id ? "Downloading…" : "Download"}
+                  </span>
                 </button>
               )}
             </li>

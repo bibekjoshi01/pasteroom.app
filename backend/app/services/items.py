@@ -14,7 +14,7 @@ from app.core.time import utcnow
 from app.models.item import Item
 from app.models.room import Room
 from app.realtime import announce
-from app.schemas.item import FileInfo, ItemOut, TextItemCreate
+from app.schemas.item import FileInfo, ItemOut, TextItemCreate, TextItemUpdate
 from app.storage import FileTooLarge, LocalStorage
 
 
@@ -122,6 +122,9 @@ def can_delete(item: Item, member: Viewer) -> bool:
     """Your own items, or anything if you created the room."""
     return member.is_owner or (item.author_id is not None and item.author_id == member.id)
 
+def can_edit(item: Item, member: Viewer) -> bool:
+    """Only the original author can edit their own text items."""
+    return item.kind == "text" and item.author_id is not None and item.author_id == member.id
 
 def to_out(item: Item, member: Viewer) -> ItemOut:
     return ItemOut(
@@ -139,6 +142,7 @@ def to_out(item: Item, member: Viewer) -> ItemOut:
         expires_at=item.expires_at,
         mine=item.author_id is not None and item.author_id == member.id,
         can_delete=can_delete(item, member),
+        can_edit=can_edit(item, member),
     )
 
 
@@ -180,6 +184,12 @@ async def add_text(db: AsyncSession, member: Member, data: TextItemCreate, max_i
     )
     db.add(item)
     await _commit_new(db, item)
+    return to_out(item, member)
+
+async def edit_text(db: AsyncSession, item: Item, text: str, member: Member) -> ItemOut:
+    item.text = text
+    announce(db, item.room_id, "item.updated", item.id)
+    await db.commit()
     return to_out(item, member)
 
 

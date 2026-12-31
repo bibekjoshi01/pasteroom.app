@@ -1,3 +1,4 @@
+
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { api, ApiError, UploadCancelled, type NewPoll, type RoomEvent, type Session } from "@/lib/api";
@@ -313,6 +314,9 @@ export function useShareState() {
         case "item.created":
           setItems((all) => [event.item, ...all.filter((i) => i.id !== event.item.id)]);
           break;
+        case "item.updated":
+          setItems((all) => all.map((item) => (item.id === event.item.id ? event.item : item)));
+          break;
         case "item.deleted":
           setItems((all) => all.filter((i) => i.id !== event.id));
           break;
@@ -561,6 +565,25 @@ export function useShareState() {
     }
   }
 
+  /** Edits one text item. Returns an error message, or null on success. */
+  async function editText(id: string, text: string): Promise<string | null> {
+    if (!session) return null;
+
+    const trimmed = text.trim();
+    if (!trimmed) return "Text cannot be empty.";
+    if (trimmed.length > MAX_TEXT_LENGTH) {
+      return `That's too long. The limit is ${MAX_TEXT_LENGTH.toLocaleString()} characters.`;
+    }
+
+    try {
+      const updated = await api.editText(session, id, text);
+      setItems((all) => all.map((item) => (item.id === updated.id ? updated : item)));
+      return null;
+    } catch (error) {
+      return messageOf(error);
+    }
+  }
+
   /** The admin turns "Only Admin Can Share" on or off. Returns an error message, or null. */
   async function setOwnerOnly(ownerOnly: boolean): Promise<string | null> {
     if (!session || !settings) return null;
@@ -792,6 +815,7 @@ export function useShareState() {
     shareText,
     shareFiles,
     removeItems,
+    editText,
     downloadItem,
     setOwnerOnly,
     createPoll,

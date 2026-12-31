@@ -77,6 +77,16 @@ def share(client: httpx2.Client, session: dict, text_: str) -> dict:
     return response.json()
 
 
+def edit(client: httpx2.Client, session: dict, item_id: str, new_text: str) -> dict:
+    response = client.patch(
+        f"/api/v1/rooms/{session['room']['code']}/items/{item_id}",
+        json={"text": new_text},
+        headers=auth(session),
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 class Events:
     """Reads one event at a time from an open stream, skipping `: ping` comments."""
 
@@ -130,7 +140,7 @@ def test_snapshot_first_then_live_items_rendered_for_each_member(server: httpx2.
     guest = join(server, owner)
 
     with stream(server, guest) as guest_events, stream(server, owner) as owner_events:
-        assert guest_events.next() == ("snapshot", [first | {"mine": False, "can_delete": False}])
+        assert guest_events.next() == ("snapshot", [first | {"mine": False, "can_delete": False, "can_edit": False}])
         assert owner_events.next()[0] == "snapshot"
 
         by_guest = share(server, guest, "from the phone")
@@ -145,6 +155,27 @@ def test_snapshot_first_then_live_items_rendered_for_each_member(server: httpx2.
         assert server.delete(f"/api/v1/rooms/{code}/items/{first['id']}", headers=auth(owner)).status_code == 204
         assert guest_events.next() == ("item.deleted", {"id": first["id"]})
         assert owner_events.next() == ("item.deleted", {"id": first["id"]})
+
+
+def test_text_edit_is_sent_to_every_member_with_correct_permissions(server: httpx2.Client) -> None:
+    owner = create(server)
+    guest = join(server, owner)
+    item = share(server, guest, "original text")
+
+    with stream(server, guest) as guest_events, stream(server, owner) as owner_events:
+        guest_events.next(), owner_events.next()  # snapshots
+
+        edit(server, guest, item["id"], "updated text")
+
+        event, guest_item = guest_events.next()
+        assert event == "item.updated"
+        assert guest_item["text"] == "updated text"
+        assert guest_item["can_edit"] is True
+
+        event, owner_item = owner_events.next()
+        assert event == "item.updated"
+        assert owner_item["text"] == "updated text"
+        assert owner_item["can_edit"] is False
 
 
 def test_leaving_ends_that_members_streams_only(server: httpx2.Client) -> None:
