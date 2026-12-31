@@ -132,8 +132,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-The source is public so that you can learn from it, contribute, and check how it
-handles your data. You may use it for learning and personal use. Selling it, or any
+This project is source available: the code is public so that you can learn from
+it, contribute, and check how it handles your data. You may use it for learning
+and personal use. Selling it, or any
 commercial use, needs written permission from the owner. See [LICENSE](LICENSE).
 
 Earlier versions were released under the Apache License 2.0. See [NOTICE](NOTICE).
